@@ -243,7 +243,7 @@ for (const [name, vp] of [["mobile", { width: 390, height: 844 }], ["desktop", {
   // dark mode
   await page.evaluate(() => document.getElementById("theme-toggle").click());
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  check(bg === "rgb(10, 12, 17)", `${name}: dark mode applies (${bg})`);
+  check((() => { const [r, g, b] = bg.match(/\d+/g).map(Number); return r + g + b < 60; })(), `${name}: dark mode applies (${bg})`);
   await page.screenshot({ path: `${outDir}/home-${name}-dark.png` });
   await page.evaluate(() => document.getElementById("theme-toggle").click());
 

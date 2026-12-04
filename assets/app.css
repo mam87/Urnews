@@ -1154,3 +1154,4 @@ dialog.reels-sheet::backdrop { background: rgba(0,0,0,.55); }
   .catnav .hs-wrap:first-child > .hs-btn { background: var(--chrome, #111); color: #fff; border-color: #333; }
 }
 @media (prefers-reduced-motion: reduce) { .hs-btn { transition: none; } }
+@media (max-width: 600px) { .hs > .hs-btn { display: none !important; } }
