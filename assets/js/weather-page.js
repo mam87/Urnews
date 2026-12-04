@@ -4,7 +4,7 @@ import { sb, h, configured, ARTICLE_COLS, loadSources } from "./common.js";
 import { renderChrome } from "./layout.js";
 import { EN, L, langFilter, flag } from "./i18n.js";
 import { card } from "./cards.js";
-import { loadPlaces, forecast, currentMany, describe, nowBlock, factsRow, hoursRow, daysList, updatedLine, placePicker, selectPlace } from "./weather.js";
+import { loadPlaces, forecast, currentMany, describe, nowBlock, factsRow, hoursRow, daysList, updatedLine, placePicker, selectPlace, wxIcon, chart24 } from "./weather.js";
 
 const chrome = renderChrome({ active: "weather" });
 const root = document.getElementById("app");
@@ -12,8 +12,8 @@ document.title = L("الطقس — لحظة", "Weather — Lahza");
 
 // [Arabic, English, ISO country, lat, lon] — one or two big cities per world region
 const WORLD = [
-  ["مكة المكرمة", "Makkah", "SA", 21.43, 39.83], ["الرياض", "Riyadh", "SA", 24.71, 46.68], ["القاهرة", "Cairo", "EG", 30.04, 31.24], ["دبي", "Dubai", "AE", 25.2, 55.27],
-  ["القدس", "Jerusalem", "PS", 31.78, 35.22], ["عمّان", "Amman", "JO", 31.95, 35.93], ["بغداد", "Baghdad", "IQ", 33.31, 44.37], ["الدار البيضاء", "Casablanca", "MA", 33.57, -7.59],
+  ["عمّان", "Amman", "JO", 31.95, 35.93], ["مكة المكرمة", "Makkah", "SA", 21.43, 39.83], ["الرياض", "Riyadh", "SA", 24.71, 46.68], ["القاهرة", "Cairo", "EG", 30.04, 31.24], ["دبي", "Dubai", "AE", 25.2, 55.27],
+  ["القدس", "Jerusalem", "PS", 31.78, 35.22], ["بغداد", "Baghdad", "IQ", 33.31, 44.37], ["الدار البيضاء", "Casablanca", "MA", 33.57, -7.59],
   ["إسطنبول", "Istanbul", "TR", 41.01, 28.98], ["لندن", "London", "GB", 51.51, -0.13], ["باريس", "Paris", "FR", 48.85, 2.35], ["برلين", "Berlin", "DE", 52.52, 13.4],
   ["موسكو", "Moscow", "RU", 55.75, 37.62], ["نيويورك", "New York", "US", 40.71, -74.01], ["لوس أنجلوس", "Los Angeles", "US", 34.05, -118.24], ["ساو باولو", "São Paulo", "BR", -23.55, -46.63],
   ["لاغوس", "Lagos", "NG", 6.45, 3.39], ["جوهانسبرغ", "Johannesburg", "ZA", -26.2, 28.05], ["نيودلهي", "New Delhi", "IN", 28.61, 77.21], ["بكين", "Beijing", "CN", 39.9, 116.4],
@@ -30,10 +30,12 @@ async function draw(force = false) {
     state = state || await loadPlaces();
     const p = state.places[state.active];
     const res = await forecast(p, { force });
+    const c = res.data.current, sky = describe(c.weather_code, c.is_day !== 0);
     main.replaceChildren(
-      h("div", { class: "wx-hero" }, nowBlock(p, res.data), factsRow(res.data)),
-      h("h2", { class: "wx-h" }, L("الساعات الأربع والعشرون القادمة", "Next 24 hours")), hoursRow(res.data, 24),
-      h("h2", { class: "wx-h" }, L("توقعات سبعة أيام", "7-day forecast")), daysList(res.data, 0, 7),
+      h("div", { class: "wx-hero", dataset: { sky: sky.kind, day: c.is_day !== 0 ? "1" : "0" } }, nowBlock(p, res.data), factsRow(res.data)),
+      h("div", { class: "wx-cols" },
+        h("section", { class: "wx-card" }, h("h2", { class: "wx-h" }, L("الحرارة واحتمال المطر — 24 ساعة", "Temperature & rain chance — 24 hours")), chart24(res.data, 24), hoursRow(res.data, 24)),
+        h("section", { class: "wx-card" }, h("h2", { class: "wx-h" }, L("توقعات سبعة أيام", "7-day forecast")), daysList(res.data, 0, 7))),
       updatedLine(res));
     chrome.setLiveState("polling", new Date(res.at));
   } catch {
@@ -47,9 +49,10 @@ async function drawWorld() {
     const rows = await currentMany(WORLD.map(([, , , lat, lon]) => ({ lat, lon })));
     world.replaceChildren(h("ul", { class: "wx-grid" }, WORLD.map(([ar, en, cc, lat, lon], i) => {
       const c = rows[i]?.current; if (!c) return null;
-      const w = describe(c.weather_code, c.is_day !== 0);
+      const w = describe(c.weather_code, c.is_day !== 0), dl = rows[i]?.daily;
       return h("li", {}, h("button", { type: "button", title: L("عرض توقعات ", "Show forecast for ") + (EN ? en : ar), onclick: () => { state = selectPlace({ name: EN ? en : ar, admin: "", cc, lat, lon }); picker.replaceWith(picker = makePicker()); draw(); scrollTo({ top: 0, behavior: "smooth" }); } },
-        h("span", { class: "c" }, flag(cc), " ", EN ? en : ar), h("span", { class: "i", title: w.label, "aria-label": w.label }, w.icon), h("b", { class: "num" }, Math.round(c.temperature_2m) + "°")));
+        h("span", { class: "c" }, flag(cc), " ", EN ? en : ar, dl ? h("small", { class: "num" }, Math.round(dl.temperature_2m_max[0]) + "° / " + Math.round(dl.temperature_2m_min[0]) + "°") : null),
+        h("span", { class: "i" }, wxIcon(c.weather_code, c.is_day !== 0, 34)), h("b", { class: "num" }, Math.round(c.temperature_2m) + "°")));
     })));
   } catch { world.replaceChildren(h("p", { class: "note" }, L("تعذّر تحميل طقس المدن الآن.", "City weather is unavailable right now."))); }
 }

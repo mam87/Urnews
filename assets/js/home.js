@@ -2,7 +2,7 @@
 import { sb, h, ARTICLE_COLS, CAT_NAME, configured, loadSources, friendlyError, notConfiguredState, store, ago } from "./common.js";
 import { fetchLatestStories, storyListItem } from "./stories.js";
 import { renderChrome, fetchStatus, ICONS } from "./layout.js";
-import { card, leadBlock, rankScore, sectionBlock, articleLink } from "./cards.js";
+import { card, leadBlock, rankScore, sectionBlock, articleLink, trendingBlock, pic, catArt } from "./cards.js";
 import { titleOf, titleDir } from "./i18n.js";
 import { time as clockTime, srcName, CATEGORIES } from "./common.js";
 import { Live } from "./live.js";
@@ -69,6 +69,7 @@ const metaEl = h("span", { class: "meta num" });
 const loadMoreBtn = h("button", { class: "btn", type: "button", onclick: () => loadMore() }, L("المزيد من الأخبار", "More news"));
 const loadMore_ = h("div", { class: "load-more", hidden: true }, loadMoreBtn);
 const leadSlot = h("div");
+const trendingSlot = h("div");  // most-covered stories, right under the lead
 const sectionsSlot = h("div");
 const trendSlot = h("div");     // strip of search trends above the lead story
 const featureSlot = h("div");   // science · nature · opinion
@@ -88,6 +89,7 @@ function layout() {
       h("div", {},
         q || cat || region || country ? null : trendSlot,
         q ? null : leadSlot,
+        q ? null : trendingSlot,
         q || cat || region || country ? null : featureSlot,
         q || cat || region || country ? null : sectionsSlot,
         h("div", { class: "section-head" }, h("h2", {}, title), metaEl,
@@ -176,8 +178,9 @@ async function loadLead() {
   if (error || !data?.length) { leadSlot.replaceChildren(); return; }
   await loadClusterSizes(data);
   const seen = new Set();
-  const top = [...data].sort((a, b) => rankScore(b, state.clusterSize.get(b.cluster_id)) - rankScore(a, state.clusterSize.get(a.cluster_id)))
-    .filter((a) => { const k = a.cluster_id || "a" + a.id; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
+  const ranked = [...data].sort((a, b) => rankScore(b, state.clusterSize.get(b.cluster_id)) - rankScore(a, state.clusterSize.get(a.cluster_id)))
+    .filter((a) => { const k = a.cluster_id || "a" + a.id; if (seen.has(k)) return false; seen.add(k); return true; });
+  const top = ranked.slice(0, 4);
   // Prefer a lead story with a picture when it is nearly as important as the top one.
   const hasImg = (a) => a.image_url && state.sources.get(a.source_id)?.allow_images;
   const iImg = top.findIndex(hasImg);
@@ -186,6 +189,9 @@ async function loadLead() {
   }
   leadSlot.replaceChildren(leadBlock(top, state.sources, state.clusterSize) || "");
   state.leadIds = new Set(top.map((a) => a.id));
+  const size = (a) => state.clusterSize.get(a.cluster_id) || 1;
+  const covered = ranked.filter((a) => !state.leadIds.has(a.id) && size(a) >= 2).sort((a, b) => size(b) - size(a)).slice(0, 6);
+  trendingSlot.replaceChildren(trendingBlock(covered, state.sources, state.clusterSize) || "");
   if (!cat && !region && !country) loadSections();
 }
 
@@ -227,7 +233,8 @@ async function loadFeatures() {
     const img = top.image_url && state.sources.get(top.source_id)?.allow_images;
     return h("section", { class: "feat", dataset: { cat: c } },
       h("div", { class: "feat-head" }, h("h2", {}, name[c]), h("a", { href: `index.html?cat=${c}` }, L("المزيد ←", "More →"))),
-      img ? h("a", { class: "feat-img", href: articleLink(top), tabindex: "-1", "aria-hidden": "true" }, h("img", { src: top.image_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: (e) => e.target.parentElement?.remove() })) : null,
+      h("a", { class: "feat-img", href: articleLink(top), tabindex: "-1", "aria-hidden": "true" },
+        img ? pic(top.image_url, { onFail: (el) => el.replaceWith(catArt(c)) }) : catArt(c)),
       h("h3", { dir: titleDir(top) }, h("a", { href: articleLink(top) }, titleOf(top))),
       h("div", { class: "meta-row" }, h("span", { class: "src" }, srcName(state.sources.get(top.source_id))), h("span", { class: "num" }, ago(top.published_at))),
       h("ul", {}, rest.slice(0, 3).map((a) => h("li", {}, h("a", { href: articleLink(a), dir: titleDir(a) }, titleOf(a)),
