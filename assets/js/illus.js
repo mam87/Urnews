@@ -1,5 +1,5 @@
-// Illustrative pictures for stories that have no licensed publisher picture (migration 32, Edge Function
-// news-illustrations). Free stock photos from Pexels / Unsplash chosen by topic (the story's country or section),
+// Illustrative pictures for stories that have no licensed publisher picture (migrations 32–33, Edge Function
+// news-illustrations). Free photos from Unsplash / Pexels, or openly licensed Openverse images when a topic has none, chosen by topic (the story's country or section),
 // always labelled «صورة توضيحية» with the photographer's credit — never presented as a photo of the event.
 // Elements opt in with data-illus-topic + data-illus-seed; this module fills them after the page renders.
 import { sb, configured } from "./common.js";
@@ -26,10 +26,12 @@ async function photosFor(topics) {
   const missing = topics.filter((t) => !cache.has(t));
   if (missing.length) {
     const { data, error } = await sb.from("news_illustrations")
-      .select("topic,provider,photo_id,url,url_small,avg_color,credit_name,credit_url,page_url").in("topic", missing).limit(1000);
+      .select("topic,provider,photo_id,url,url_small,avg_color,credit_name,credit_url,page_url,license,license_url").in("topic", missing).limit(1000);
     if (error) throw error;
     for (const t of missing) cache.set(t, []);
     for (const p of data || []) cache.get(p.topic)?.push(p);
+    // stock photos first; openly licensed Openverse images only for topics that have no stock photo
+    for (const t of missing) { const all = cache.get(t); const stock = all.filter((p) => p.provider !== "openverse"); cache.set(t, stock.length ? stock : all); }
   }
 }
 function pick(topic, seed) {
@@ -39,7 +41,7 @@ function pick(topic, seed) {
   for (let k = 0; k < list.length; k++) { const p = list[(start + k) % list.length]; const id = p.provider + p.photo_id; if (!used.has(id)) { used.add(id); return p; } }
   return list[start];
 }
-const provName = (p) => (p.provider === "pexels" ? "Pexels" : "Unsplash");
+const provName = (p) => (p.provider === "pexels" ? "Pexels" : p.provider === "unsplash" ? "Unsplash" : p.license || "Openverse");
 export const creditText = (p) => L(`صورة توضيحية: ${p.credit_name} / ${provName(p)}`, `Illustrative photo: ${p.credit_name} / ${provName(p)}`);
 
 function render(el, p) {
@@ -69,7 +71,7 @@ function render(el, p) {
     const credit = el.closest(".lead-main")?.querySelector(".lead-credit");
     if (credit) {
       const a1 = Object.assign(document.createElement("a"), { href: p.credit_url, target: "_blank", rel: "noopener noreferrer", textContent: p.credit_name });
-      const a2 = Object.assign(document.createElement("a"), { href: p.page_url, target: "_blank", rel: "noopener noreferrer", textContent: provName(p) });
+      const a2 = Object.assign(document.createElement("a"), { href: p.provider === "openverse" && p.license_url ? p.license_url : p.page_url, target: "_blank", rel: "noopener noreferrer", textContent: provName(p) });
       credit.replaceChildren(L("صورة توضيحية: ", "Illustrative photo: "), a1, " / ", a2);
       credit.hidden = false;
     }
