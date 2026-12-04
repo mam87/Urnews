@@ -3,6 +3,7 @@
 import { sb, h, CATEGORIES, time, ago, initTheme, setupSearchToggle, configured, todayLabel, getPrefs, setPrefs, FONT_STEPS } from "./common.js";
 import { EN, L, setLang, langFilter, titleOf, titleDir } from "./i18n.js";
 import { initHScroll } from "./hscroll.js";
+import { initIllustrations } from "./illus.js";
 
 const svg = (path, vb = "0 0 24 24") => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -199,6 +200,7 @@ export function renderChrome({ active = "home" } = {}) {
   document.body.prepend(strip, header, ticker, nav);
   document.body.append(footer, bottombar, toTop);
   initHScroll();
+  initIllustrations();
   initTheme();
   setupSearchToggle();
 

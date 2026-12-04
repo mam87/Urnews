@@ -3,6 +3,7 @@ import { sb, h, ARTICLE_COLS, CAT_NAME, configured, loadSources, friendlyError, 
 import { fetchLatestStories, storyListItem } from "./stories.js";
 import { renderChrome, fetchStatus, ICONS } from "./layout.js";
 import { card, leadBlock, rankScore, sectionBlock, articleLink, trendingBlock, pic, catArt } from "./cards.js";
+import { illusAttrs } from "./illus.js";
 import { titleOf, titleDir } from "./i18n.js";
 import { time as clockTime, srcName, CATEGORIES } from "./common.js";
 import { Live } from "./live.js";
@@ -233,7 +234,7 @@ async function loadFeatures() {
     const img = top.image_url && state.sources.get(top.source_id)?.allow_images;
     return h("section", { class: "feat", dataset: { cat: c } },
       h("div", { class: "feat-head" }, h("h2", {}, name[c]), h("a", { href: `index.html?cat=${c}` }, L("المزيد ←", "More →"))),
-      h("a", { class: "feat-img", href: articleLink(top), tabindex: "-1", "aria-hidden": "true" },
+      h("a", { class: "feat-img", href: articleLink(top), tabindex: "-1", "aria-hidden": "true", dataset: img ? {} : illusAttrs({ ...top, category: c }) },
         img ? pic(top.image_url, { onFail: (el) => el.replaceWith(catArt(c)) }) : catArt(c)),
       h("h3", { dir: titleDir(top) }, h("a", { href: articleLink(top) }, titleOf(top))),
       h("div", { class: "meta-row" }, h("span", { class: "src" }, srcName(state.sources.get(top.source_id))), h("span", { class: "num" }, ago(top.published_at))),
