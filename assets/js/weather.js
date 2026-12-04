@@ -18,9 +18,40 @@ const WMO = [
   [[65, 82], "أمطار غزيرة", "Heavy rain", "🌧️", "🌧️"], [[66, 67], "أمطار متجمدة", "Freezing rain", "🌨️", "🌨️"], [[71, 73, 75, 77, 85, 86], "ثلوج", "Snow", "❄️", "❄️"],
   [[95], "عاصفة رعدية", "Thunderstorm", "⛈️", "⛈️"], [[96, 99], "عاصفة رعدية مع برد", "Thunderstorm with hail", "⛈️", "⛈️"],
 ];
+const KIND = { 0: "clear", 1: "mostly", 2: "partly", 3: "cloud", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 56: "drizzle", 57: "drizzle",
+  61: "rain", 63: "rain", 80: "rain", 81: "rain", 65: "heavy", 82: "heavy", 66: "sleet", 67: "sleet", 71: "snow", 73: "snow", 75: "snow", 77: "snow", 85: "snow", 86: "snow",
+  95: "storm", 96: "storm", 99: "storm" };
 export function describe(code, isDay = true) {
-  for (const [codes, ar, en, day, night] of WMO) if (codes.includes(code)) return { label: EN ? en : ar, icon: isDay ? day : night };
-  return { label: "—", icon: "🌡️" };
+  for (const [codes, ar, en, day, night] of WMO) if (codes.includes(code)) return { label: EN ? en : ar, icon: isDay ? day : night, kind: KIND[code] || "cloud", day: isDay };
+  return { label: "—", icon: "🌡️", kind: "cloud", day: isDay };
+}
+
+// ---------- weather icons (inline SVG, static trusted markup; colours come from CSS) ----------
+const SUN = '<g class="wi-sun"><circle cx="24" cy="24" r="8.5"/><g class="wi-rays" stroke-width="3" stroke-linecap="round"><path d="M24 6v4M24 38v4M6 24h4M38 24h4M11.3 11.3l2.8 2.8M33.9 33.9l2.8 2.8M11.3 36.7l2.8-2.8M33.9 14.1l2.8-2.8"/></g></g>';
+const MOON = '<path class="wi-moon" d="M30 8a15 15 0 1 0 12 22A12 12 0 0 1 30 8z"/>';
+const CLOUD = (y = 0, cls = "wi-cloud") => `<path class="${cls}" transform="translate(0 ${y})" d="M15 38h21a8 8 0 0 0 .6-16A11 11 0 0 0 15.4 24 7 7 0 0 0 15 38z"/>`;
+const SMALL = (dx, dy, body) => `<g transform="translate(${dx} ${dy}) scale(.62)">${body}</g>`;
+const DROPS = (n = 3) => [14, 22, 30].slice(0, n).map((x) => `<path class="wi-drop" d="M${x} 41l-2 5"/>`).join("");
+export function wxIcon(code, isDay = true, size = 28) {
+  const w = describe(code, isDay), sky = isDay ? SUN : MOON;
+  const body = {
+    clear: isDay ? SUN : MOON,
+    mostly: SMALL(-2, -2, sky) + SMALL(18, 16, CLOUD()),
+    partly: SMALL(-4, -6, sky) + CLOUD(2),
+    cloud: SMALL(8, -6, CLOUD(0, "wi-cloud2")) + CLOUD(2),
+    fog: CLOUD(-6) + '<g class="wi-fog" stroke-width="3" stroke-linecap="round"><path d="M10 40h28M14 45h22"/></g>',
+    drizzle: SMALL(-4, -6, sky) + CLOUD(-4) + DROPS(2),
+    rain: CLOUD(-4) + DROPS(3),
+    heavy: CLOUD(-4, "wi-cloud2") + DROPS(3) + '<path class="wi-drop" d="M18 41l-2 5M26 41l-2 5"/>',
+    sleet: CLOUD(-4) + '<path class="wi-drop" d="M16 41l-2 5"/><circle class="wi-snow" cx="27" cy="44" r="2"/>',
+    snow: CLOUD(-4) + '<g class="wi-snow"><circle cx="15" cy="42" r="2"/><circle cx="24" cy="45" r="2"/><circle cx="33" cy="42" r="2"/></g>',
+    storm: CLOUD(-4, "wi-cloud2") + '<path class="wi-bolt" d="M25 34l-6 8h5l-3 6 8-9h-5l3-5z"/>',
+  }[w.kind] || CLOUD();
+  const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  el.setAttribute("viewBox", "0 0 48 48"); el.setAttribute("width", size); el.setAttribute("height", size);
+  el.setAttribute("class", "wi wi-" + w.kind); el.setAttribute("role", "img"); el.setAttribute("aria-label", w.label);
+  el.innerHTML = `<title>${w.label.replace(/[<&]/g, "")}</title>` + body;
+  return el;
 }
 const n0 = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : String(Math.round(Number(v))));
 const deg = (v) => n0(v) + "°";
@@ -106,7 +137,7 @@ export function locateMe() {
 
 // ---------- forecast ----------
 const mem = new Map();
-const fkey = (p) => `lahza-wx:${p.lat},${p.lon}`;
+const fkey = (p) => `lahza-wx2:${p.lat},${p.lon}`;  // v2: hourly wind/humidity, daily rain total + wind
 /** Current conditions + next 24 hours + 7 days for one place. Returns { data, at, stale }. */
 export async function forecast(p, { force = false } = {}) {
   const k = fkey(p);
@@ -116,8 +147,8 @@ export async function forecast(p, { force = false } = {}) {
   const u = new URL("https://api.open-meteo.com/v1/forecast");
   u.searchParams.set("latitude", p.lat); u.searchParams.set("longitude", p.lon);
   u.searchParams.set("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,precipitation,is_day");
-  u.searchParams.set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day");
-  u.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max");
+  u.searchParams.set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,relative_humidity_2m");
+  u.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max");
   u.searchParams.set("timezone", "auto"); u.searchParams.set("forecast_days", "7"); u.searchParams.set("forecast_hours", "24");
   try {
     const data = await getJson(u);
@@ -135,7 +166,7 @@ export async function forecast(p, { force = false } = {}) {
 export async function currentMany(places) {
   const u = new URL("https://api.open-meteo.com/v1/forecast");
   u.searchParams.set("latitude", places.map((p) => p.lat).join(",")); u.searchParams.set("longitude", places.map((p) => p.lon).join(","));
-  u.searchParams.set("current", "temperature_2m,weather_code,is_day"); u.searchParams.set("timezone", "auto");
+  u.searchParams.set("current", "temperature_2m,weather_code,is_day"); u.searchParams.set("daily", "temperature_2m_max,temperature_2m_min"); u.searchParams.set("forecast_days", "1"); u.searchParams.set("timezone", "auto");
   const j = await getJson(u);
   return Array.isArray(j) ? j : [j];
 }
@@ -144,7 +175,7 @@ export async function currentMany(places) {
 export function nowBlock(p, d) {
   const c = d.current, w = describe(c.weather_code, c.is_day !== 0), lab = placeLabel(p);
   return h("div", { class: "wx-now" },
-    h("span", { class: "wx-icon", "aria-hidden": "true" }, w.icon),
+    h("span", { class: "wx-icon" }, wxIcon(c.weather_code, c.is_day !== 0, 64)),
     h("div", { class: "wx-main" },
       h("b", { class: "wx-temp num" }, deg(c.temperature_2m)),
       h("div", { class: "wx-sky" }, w.label, " · ", L("المحسوسة ", "feels like "), h("span", { class: "num" }, deg(c.apparent_temperature)))),
@@ -164,18 +195,61 @@ export function hoursRow(d, count = 24) {
   const hr = d.hourly;
   return h("ol", { class: "wx-hours", "aria-label": L("الساعات القادمة", "Next hours") }, hr.time.slice(0, count).map((t, i) => {
     const w = describe(hr.weather_code[i], hr.is_day?.[i] !== 0);
-    return h("li", {}, h("span", { class: "num" }, i === 0 ? L("الآن", "Now") : hhmm(t)), h("span", { title: w.label, "aria-label": w.label }, w.icon), h("b", { class: "num" }, deg(hr.temperature_2m[i])),
+    const tip = [w.label, hr.wind_speed_10m ? L("رياح ", "wind ") + n0(hr.wind_speed_10m[i]) + L(" كم/س", " km/h") : null, hr.relative_humidity_2m ? L("رطوبة ", "humidity ") + n0(hr.relative_humidity_2m[i]) + "%" : null].filter(Boolean).join(" · ");
+    return h("li", { title: tip, class: i === 0 ? "now" : null }, h("span", { class: "num" }, i === 0 ? L("الآن", "Now") : hhmm(t)), wxIcon(hr.weather_code[i], hr.is_day?.[i] !== 0, 30), h("b", { class: "num" }, deg(hr.temperature_2m[i])),
       hr.precipitation_probability?.[i] >= 30 ? h("span", { class: "wx-rain num" }, "💧" + n0(hr.precipitation_probability[i]) + "%") : h("span", { class: "wx-rain" }));
   }));
 }
 export function daysList(d, from = 0, count = 7) {
   const day = d.daily;
-  return h("ul", { class: "wx-days" }, day.time.slice(from, from + count).map((t, j) => {
-    const i = from + j, w = describe(day.weather_code[i]);
-    return h("li", {}, h("span", {}, dayName(t, i)), h("span", { title: w.label, "aria-label": w.label }, w.icon),
-      day.precipitation_probability_max?.[i] >= 30 ? h("span", { class: "wx-rain num" }, "💧" + n0(day.precipitation_probability_max[i]) + "%") : h("span"),
-      h("span", { class: "num wx-range" }, h("b", {}, deg(day.temperature_2m_max[i])), " / ", deg(day.temperature_2m_min[i])));
+  const idx = day.time.slice(from, from + count).map((_, j) => from + j);
+  const lo = Math.min(...idx.map((i) => day.temperature_2m_min[i])), hi = Math.max(...idx.map((i) => day.temperature_2m_max[i]));
+  const span = Math.max(1, hi - lo);
+  return h("ul", { class: "wx-days" }, idx.map((i) => {
+    const w = describe(day.weather_code[i]);
+    const a = ((day.temperature_2m_min[i] - lo) / span) * 100, b = ((day.temperature_2m_max[i] - lo) / span) * 100;
+    const bar = h("span", { class: "wx-bar", "aria-hidden": "true" }, h("i", {}));
+    bar.firstChild.style.cssText = `inset-inline-start:${a.toFixed(1)}%;width:${Math.max(4, b - a).toFixed(1)}%`;
+    const extra = [day.wind_speed_10m_max ? L("رياح حتى ", "wind up to ") + n0(day.wind_speed_10m_max[i]) + L(" كم/س", " km/h") : null,
+      day.precipitation_sum?.[i] > 0 ? L("مطر ", "rain ") + (Math.round(day.precipitation_sum[i] * 10) / 10) + L(" ملم", " mm") : null].filter(Boolean).join(" · ");
+    return h("li", { title: extra || null }, h("span", { class: "wx-dn" }, dayName(day.time[i], i)), wxIcon(day.weather_code[i], true, 28),
+      day.precipitation_probability_max?.[i] >= 20 ? h("span", { class: "wx-rain num" }, "💧" + n0(day.precipitation_probability_max[i]) + "%") : h("span", { class: "wx-rain" }),
+      h("span", { class: "num wx-lo" }, deg(day.temperature_2m_min[i])), bar, h("span", { class: "num wx-hi" }, deg(day.temperature_2m_max[i])),
+      extra ? h("span", { class: "wx-extra" }, extra) : null);
   }));
+}
+
+/** 24-hour chart: temperature line over rain-probability bars. Inline SVG; mirrored in Arabic so "now" sits on the right like the hours row. */
+export function chart24(d, hours = 24) {
+  const hr = d.hourly, n = Math.min(hours, hr.time.length);
+  if (n < 2) return null;
+  const T = hr.temperature_2m.slice(0, n), P = (hr.precipitation_probability || []).slice(0, n);
+  const small = typeof matchMedia === "function" && matchMedia("(max-width: 600px)").matches;
+  const W = small ? 400 : 720, H = 220, top = 30, bottom = 168, rainH = 40, pad = small ? 18 : 24;
+  const tmin = Math.floor(Math.min(...T)) - 1, tmax = Math.ceil(Math.max(...T)) + 1;
+  const xAt = (i) => { const x = pad + (i * (W - 2 * pad)) / (n - 1); return EN ? x : W - x; };
+  const yAt = (t) => top + (1 - (t - tmin) / Math.max(1, tmax - tmin)) * (bottom - rainH - top - 10);
+  const pts = T.map((t, i) => [xAt(i), yAt(t)]);
+  const line = pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1)).join(" ");
+  const base = bottom - rainH - 4;
+  const area = line + ` L${pts[n - 1][0].toFixed(1)} ${base} L${pts[0][0].toFixed(1)} ${base} Z`;
+  const bw = Math.max(3, (W - 2 * pad) / n - (small ? 3 : 6));
+  const bars = P.map((p, i) => { const hgt = (Math.max(0, p || 0) / 100) * rainH; return `<rect class="wx-ch-rain" x="${(xAt(i) - bw / 2).toFixed(1)}" y="${(bottom - hgt).toFixed(1)}" width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" rx="2"/>`; }).join("");
+  const step = small ? (n > 12 ? 4 : 2) : (n > 12 ? 3 : 2);
+  const labels = T.map((t, i) => i % step === 0
+    ? `<text class="wx-ch-t" x="${pts[i][0].toFixed(1)}" y="${(pts[i][1] - 9).toFixed(1)}" text-anchor="middle">${Math.round(t)}°</text>
+       <circle class="wx-ch-dot" cx="${pts[i][0].toFixed(1)}" cy="${pts[i][1].toFixed(1)}" r="3"/>
+       <text class="wx-ch-h" x="${pts[i][0].toFixed(1)}" y="${H - 18}" text-anchor="middle">${i === 0 ? L("الآن", "Now") : hhmm(hr.time[i])}</text>
+       ${P[i] >= 10 ? `<text class="wx-ch-p" x="${pts[i][0].toFixed(1)}" y="${H - 4}" text-anchor="middle">${Math.round(P[i])}%</text>` : ""}` : "").join("");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "wx-chart"); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", L(`الحرارة خلال ${n} ساعة: من ${Math.round(Math.min(...T))}° إلى ${Math.round(Math.max(...T))}°، وأعلى احتمال مطر ${Math.round(Math.max(0, ...P.map((x) => x || 0)))}%`,
+    `Temperature over ${n} hours: ${Math.round(Math.min(...T))}° to ${Math.round(Math.max(...T))}°; highest rain chance ${Math.round(Math.max(0, ...P.map((x) => x || 0)))}%`));
+  svg.innerHTML = `<defs><linearGradient id="wxg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="wx-ch-g1"/><stop offset="1" class="wx-ch-g2"/></linearGradient></defs>
+    <line class="wx-ch-base" x1="${pad}" x2="${W - pad}" y1="${bottom}" y2="${bottom}"/>${bars}
+    <path class="wx-ch-area" d="${area}" fill="url(#wxg)"/><path class="wx-ch-line" d="${line}"/>${labels}`;
+  return h("figure", { class: "wx-chart-box" }, svg,
+    h("figcaption", { class: "wx-legend" }, h("span", { class: "k-t" }, L("درجة الحرارة", "Temperature")), h("span", { class: "k-p" }, L("احتمال المطر", "Rain chance"))));
 }
 export function updatedLine(res) {
   return h("p", { class: "note wx-upd" }, res.stale ? L("تعذّر التحديث الآن — آخر قراءة: ", "Could not refresh — last reading: ") : L("آخر تحديث: ", "Updated: "), h("b", { class: "num" }, clock(res.at)),
