@@ -55,13 +55,89 @@ function errorState(res, retry) {
 }
 
 // ---------- polling: refresh only while the tab is visible, at a rate that fits what is on screen ----------
-let pollTimer = null, pollFn = null, pollEvery = 0;
+let pollTimer = null, pollFn = null, pollEvery = 0, pollNext = 0;
 function poll(fn, everyMs) {
-  clearTimeout(pollTimer); pollFn = fn; pollEvery = everyMs;
+  clearTimeout(pollTimer); pollFn = fn; pollEvery = everyMs; pollNext = everyMs ? Date.now() + everyMs : 0;
   chrome.setLiveState(everyMs ? (everyMs <= 60e3 ? "live" : "polling") : "paused", new Date());
   if (everyMs) pollTimer = setTimeout(tick, everyMs);
+  drawCountdown();
 }
-function tick() { if (document.visibilityState === "visible" && pollFn) pollFn(true); else if (pollEvery) pollTimer = setTimeout(tick, pollEvery); }
+function tick() { if (document.visibilityState === "visible" && pollFn) pollFn(true); else if (pollEvery) { pollNext = Date.now() + pollEvery; pollTimer = setTimeout(tick, pollEvery); } }
+
+// Countdown to the next automatic refresh + a "refresh now" button (day view). Shows the real schedule of poll().
+const countdownEls = new Set();
+function drawCountdown() {
+  for (const el of countdownEls) {
+    if (!el.isConnected) { if (el.dataset.seen) countdownEls.delete(el); continue; } // drop it once it has left the page
+    el.dataset.seen = "1";
+    const left = pollNext ? Math.max(0, Math.ceil((pollNext - Date.now()) / 1000)) : 0;
+    el.firstChild.replaceChildren(...(pollNext
+      ? [L("التحديث التلقائي خلال ", "Auto-refresh in "), h("b", { class: "num" }, left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : String(left)), left >= 60 ? "" : L(" ث", "s")]
+      : [L("التحديث التلقائي متوقف لهذا اليوم", "No auto-refresh for this day")]));
+  }
+}
+setInterval(drawCountdown, 1000);
+function refreshBar() {
+  const el = h("div", { class: "sp-refresh", role: "status" }, h("span", {}),
+    h("button", { class: "btn", type: "button", onclick: () => { if (pollFn) { clearTimeout(pollTimer); pollFn(true); } } }, L("تحديث الآن", "Refresh now")));
+  countdownEls.add(el); queueMicrotask(drawCountdown);
+  return el;
+}
+
+// ---------- favourite teams (this browser only) ----------
+const FAV_KEY = "lahza-fav-teams";
+const favs = new Set((() => { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 50) : []; } catch { return []; } })());
+const favListeners = new Set();
+function toggleFav(team) {
+  if (favs.has(team)) favs.delete(team); else favs.add(team);
+  try { localStorage.setItem(FAV_KEY, JSON.stringify([...favs])); } catch { /* private mode: keep for this visit */ }
+  for (const fn of favListeners) fn();
+}
+const isFavMatch = (m) => favs.has(m.home) || favs.has(m.away);
+
+/** Star on a match row: opens a small menu to follow the home team, the away team, or both. */
+function favStar(m) {
+  const btn = h("button", { class: "fav-star", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
+    "aria-pressed": String(isFavMatch(m)), "aria-label": L(`المفضلة: ${tName(m.home)} أو ${tName(m.away)}`, `Favourites: ${m.home} or ${m.away}`), title: L("أضف إلى فرقي المفضلة", "Add to my teams") },
+    isFavMatch(m) ? "★" : "☆");
+  btn.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const wrap = btn.parentElement;
+    const open = wrap.querySelector(".fav-menu");
+    if (open) { open.remove(); btn.setAttribute("aria-expanded", "false"); return; }
+    document.querySelectorAll(".fav-menu").forEach((x) => x.remove());
+    const item = (team) => h("button", { type: "button", "aria-pressed": String(favs.has(team)), onclick: (ev) => { ev.stopPropagation(); toggleFav(team); } },
+      favs.has(team) ? "★" : "☆", " ", tName(team));
+    wrap.append(h("div", { class: "fav-menu", role: "menu" }, item(m.home), item(m.away)));
+    btn.setAttribute("aria-expanded", "true");
+  });
+  return btn;
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".fav-menu, .fav-star")) document.querySelectorAll(".fav-menu").forEach((x) => x.remove()); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".fav-menu").forEach((x) => x.remove()); });
+
+/** A match row with its favourite star. */
+const matchItem = (m) => h("div", { class: "mrow-wrap" }, matchRow(m), favStar(m));
+
+/** "My teams" block, always first on the day view: followed teams (removable) and their matches on this day. */
+function favBlock(list) {
+  const mine = list.filter(isFavMatch).sort(byKickoff);
+  return h("section", { class: "fav-block", "aria-label": L("فرقي المفضلة", "My teams") },
+    h("h2", {}, h("span", { class: "em", "aria-hidden": "true" }, "★"), L("فرقي المفضلة", "My teams"), h("span", { class: "count num" }, mine.length)),
+    favs.size ? h("div", { class: "fav-teams" }, [...favs].map((t) => h("span", { class: "chip" }, tName(t),
+      h("button", { type: "button", "aria-label": L(`إزالة ${tName(t)}`, `Remove ${t}`), onclick: () => toggleFav(t) }, "×")))) : null,
+    mine.length ? mine.map(matchItem)
+      : h("p", { class: "note" }, favs.size ? L("لا مباريات لفرقك المفضلة في هذا اليوم.", "None of your teams play on this day.")
+        : L("اضغط النجمة ☆ بجانب أي مباراة لتثبيت فريقك هنا. تُحفظ في هذا المتصفح فقط.", "Tap the ☆ next to any match to pin a team here. Saved in this browser only.")));
+}
+
+// ---------- collapsible competitions (remembered in this browser) ----------
+const COLL_KEY = "lahza-sp-collapsed";
+const collapsed = new Set((() => { try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "[]"); return Array.isArray(v) ? v.slice(0, 200) : []; } catch { return []; } })());
+function setCollapsed(name, on) {
+  if (on) collapsed.add(name); else collapsed.delete(name);
+  try { localStorage.setItem(COLL_KEY, JSON.stringify([...collapsed])); } catch { /* ignore */ }
+}
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && pollFn && pollEvery) { clearTimeout(pollTimer); pollFn(true); } });
 
 // ---------- match rows ----------
@@ -124,11 +200,19 @@ function groupByComp(list) {
 function compCard(g) {
   const c = COMP_BY_NAME[g.name.toLowerCase()];
   const live = g.items.filter((m) => m.status === "live").length;
-  return h("section", { class: "mgroup" },
+  // a folded competition opens by itself while one of its matches is live
+  const folded = collapsed.has(g.name) && !live;
+  const sec = h("section", { class: "mgroup" + (folded ? " collapsed" : "") });
+  const toggle = h("button", { class: "mg-toggle", type: "button", "aria-expanded": String(!folded),
+    onclick: () => { const on = !sec.classList.contains("collapsed"); sec.classList.toggle("collapsed", on); setCollapsed(g.name, on);
+      toggle.setAttribute("aria-expanded", String(!on)); toggle.textContent = on ? L("عرض", "Show") : L("طيّ", "Hide"); } },
+    folded ? L("عرض", "Show") : L("طيّ", "Hide"));
+  sec.append(
     h("h3", {}, logo(g.logo, "lg sm"), c ? h("a", { href: url({ comp: c[0] }) }, compName(c[0])) : compName(g.name),
       live ? h("span", { class: "chip breaking" }, L(`${live} مباشر`, `${live} live`)) : null,
-      h("span", { class: "count num" }, g.items.length)),
-    g.items.sort(byKickoff).map(matchRow));
+      h("span", { class: "count num" }, g.items.length), toggle),
+    ...g.items.sort(byKickoff).map(matchItem));
+  return sec;
 }
 
 /** The day's matches organised by family: national teams, European club competitions, top leagues, Arab leagues,
@@ -216,7 +300,12 @@ async function viewDay() {
   const body = h("div", {});
   const fresh = h("div", {});
   const controls = h("div", { class: "sp-controls" });
-  root.replaceChildren(header(L("نتائج ومباريات مباشرة", "Live scores & fixtures")), controls, fresh, body, attribution());
+  const favBox = h("div", {});
+  const main = h("div", { class: "sp-day-main" }, favBox, body);
+  const layout = h("div", { class: "sp-day-layout" }, main);
+  root.replaceChildren(header(L("نتائج ومباريات مباشرة", "Live scores & fixtures")), controls, fresh, layout, attribution());
+  let lastList = null;
+  favListeners.add(() => { if (lastList) load(false, true); }); // re-draw from the cache, no new request
   document.title = L("المركز الرياضي — لحظة", "Sports Centre — Lahza");
 
   const drawControls = () => controls.replaceChildren(
@@ -228,15 +317,18 @@ async function viewDay() {
       h("div", { class: "seg sp-status", role: "group", "aria-label": L("حالة المباراة", "Match status") },
         [["all", L("الكل", "All")], ["live", L("مباشر", "Live")], ["upcoming", L("القادمة", "Upcoming")], ["finished", L("المنتهية", "Finished")]].map(([v, t]) =>
           h("button", { type: "button", dataset: { show: v }, "aria-pressed": String(show === v), onclick: () => { show = v; drawControls(); load(); } },
-            v === "live" ? h("span", { class: "live-dot" }) : null, t, h("span", { class: "n num" }, counts[v]))))));
+            v === "live" ? h("span", { class: "live-dot" }) : null, t, h("span", { class: "n num" }, counts[v])))),
+      refreshBar()));
   drawControls();
 
-  async function load(force = false) {
-    if (!force) put(body, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li"), h("li")));
+  async function load(force = false, quiet = false) {
+    if (!force && !quiet) put(body, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li"), h("li")));
     const res = await dayFixtures({ day, force });
     fresh.replaceChildren(freshness(res));
     if (!res.data) { put(body, errorState(res, () => load(true))); poll(load, day === today() ? 120e3 : 0); return; }
     let list = res.data;
+    lastList = res.data;
+    favBox.replaceChildren(favBlock(res.data));
     if (mode === "top") list = list.filter((m) => COMP_BY_NAME[(m.competition || "").toLowerCase()]);
     counts = { all: list.length, live: 0, upcoming: 0, finished: 0 };
     for (const m of list) if (m.status in counts) counts[m.status]++;
@@ -254,7 +346,7 @@ async function viewDay() {
     poll(load, day !== today() ? 0 : live ? 30e3 : 300e3);
   }
   await load();
-  body.after(await sportsNewsSplit());
+  layout.append(await sportsNewsSplit());
 }
 
 // Arab League members: a sports story is "Arab" when the classifier tagged one of these countries.
@@ -439,6 +531,13 @@ function form(matches, teamName) {
     const k = f > 0 ? "w" : f < 0 ? "l" : "d"; return h("span", { class: "form " + k, title: `${tName(m.home)} ${m.homeScore}-${m.awayScore} ${tName(m.away)}` }, { w: L("ف", "W"), d: L("ت", "D"), l: L("خ", "L") }[k]); });
 }
 
+function teamFavBtn(name) {
+  const b = h("button", { class: "btn fav-team-btn", type: "button" });
+  const draw = () => { b.setAttribute("aria-pressed", String(favs.has(name))); b.textContent = favs.has(name) ? L("★ في فرقي المفضلة", "★ In my teams") : L("☆ أضف إلى فرقي", "☆ Add to my teams"); };
+  b.addEventListener("click", () => toggleFav(name)); favListeners.add(draw); draw();
+  return b;
+}
+
 async function viewTeam(slug) {
   const fresh = h("div", {});
   const body = h("div", {}, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li")));
@@ -453,7 +552,7 @@ async function viewTeam(slug) {
   const next = matches.filter((m) => m.status === "upcoming").sort((a, b) => a.time.localeCompare(b.time)).slice(0, 6);
   const dated = (m) => h("div", { class: "dated" }, h("span", { class: "d num" }, shortDate(m.time)), matchRow(m));
   put(body, 
-    h("section", { class: "sp-profile" }, logo(team.logo, "lg xl"), h("div", {}, h("h2", {}, tName(team.name)), EN || !teamAr(team.name) ? null : h("div", { class: "sub", dir: "ltr" }, team.name),
+    h("section", { class: "sp-profile" }, logo(team.logo, "lg xl"), h("div", {}, h("h2", {}, tName(team.name)), teamFavBtn(team.name), EN || !teamAr(team.name) ? null : h("div", { class: "sub", dir: "ltr" }, team.name),
       past.length ? h("div", { class: "forms", "aria-label": L("آخر 5 نتائج", "Last 5 results") }, L("آخر النتائج: ", "Form: "), form(matches, team.name)) : null)),
     live.length ? h("section", { class: "mgroup" }, h("h3", {}, L("مباشر الآن", "Live now")), live.map(matchRow)) : null,
     h("section", { class: "mgroup" }, h("h3", {}, L("المباريات القادمة", "Upcoming fixtures")), next.length ? next.map(dated) : h("p", { class: "note" }, L("لا مباريات قادمة منشورة.", "No upcoming fixtures published."))),

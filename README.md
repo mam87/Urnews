@@ -111,6 +111,15 @@ running.
   trends 48 h after they were last seen. Tests: `tests/sql/40_intel_tests.sql`,
   `tests/ui/intel-smoke.mjs`.
 
+## «Pulse» redesign & sports organisation (2026-12-04)
+* New visual identity `assets/pulse.css` (loaded after `premium.css` on every page; remove the `<link>` to return to v5):
+  warm light paper, light frosted masthead with a pulsing red dot and «لحظة | LAHZA», one dark breaking bar, bordered
+  rounded cards, red = breaking/live, blue = analysis, green = sports, amber = favourites; matching dark mode.
+* Sports day view: **My teams** (☆ on any match → follow the home or away team; pinned block at the top, saved in the
+  browser only), **collapsible competitions** (remembered; a competition with a live match never stays folded),
+  an **auto-refresh countdown + "Refresh now"** that shows the real polling schedule, and sports news as a
+  sidebar beside the matches on wide screens. Team pages get an "Add to my teams" button.
+
 ## Sections
 World · Politics · Economy & Business · Tech & AI · Health · Science & Space · Nature & Animals · Opinion & Analysis · Environment & Climate · Arab world ·
 Palestine · Jordan · Sports · Weather · Security & Crime · Education · Arts & Culture (world first; no country is pinned).

@@ -26,7 +26,10 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const now = new Date();
+// Anchor the fixtures at noon (Amman) of today's Amman date so that "-200 min … +90 min" never crosses midnight
+// in Amman, whatever hour the test runs at (the page groups matches by Amman calendar day).
+const ammanToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Amman" }).format(new Date());
+const now = new Date(ammanToday + "T09:00:00Z");
 const utcDay = (n = 0) => { const d = new Date(now); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const at = (minFromNow) => new Date(now.getTime() + minFromNow * 60000).toISOString();
 const M = (o) => ({ home_logo: "", away_logo: "", competition_logo: "", status_text: "", ...o });
@@ -137,6 +140,23 @@ const noOverflow = (page) => page.evaluate(() => document.documentElement.scroll
   await page.click(".sp-status [data-show='live']");
   await until(page, () => document.querySelectorAll(".mlist .mrow").length === 1, 8000);
   ok(true, "live-only filter leaves one match");
+  // refresh bar, favourite teams and collapsible competitions
+  ok(await page.$eval(".sp-refresh", (e) => /التحديث التلقائي خلال\s*\d/.test(e.textContent)), "auto-refresh countdown shown");
+  ok(await page.$eval(".fav-block .note", (e) => e.textContent.includes("النجمة")), "empty favourites block explains the star");
+  await page.click(".mlist .mrow-wrap .fav-star");
+  await page.click(".fav-menu button >> nth=1"); // away team of the live match (Atletico Madrid)
+  await until(page, () => document.querySelectorAll(".fav-block .mrow").length === 1, 5000);
+  ok(await page.$eval(".fav-block .fav-teams", (e) => e.textContent.includes("أتلتيكو")), "followed team listed with its Arabic name");
+  ok(await page.evaluate(() => JSON.parse(localStorage.getItem("lahza-fav-teams")).includes("Atletico Madrid")), "favourite saved in this browser");
+  await page.click(".sp-status [data-show='all']");
+  await until(page, () => document.querySelectorAll(".mlist .mgroup").length === 3, 8000);
+  const nUp = await page.$$eval(".mlist .mgroup", (x) => x.findIndex((g) => !g.querySelector(".mrow[data-status='live']")));
+  await page.click(`.mlist .mgroup >> nth=${nUp} >> .mg-toggle`);
+  ok(await page.$eval(`.mlist .mgroup:nth-of-type(1)`, () => true) && await page.$$eval(".mlist .mgroup.collapsed", (x) => x.length === 1), "competition folds");
+  await page.reload(); await page.waitForSelector(".mlist .mgroup");
+  ok(await page.$$eval(".mlist .mgroup.collapsed", (x) => x.length === 1), "folded competition remembered after reload");
+  ok(await page.$$eval(".fav-block .mrow", (x) => x.length === 1), "favourite match pinned after reload");
+  ok(await page.$$eval(".mlist .mgroup.collapsed .mrow[data-status='live']", (x) => x.length === 0), "a competition with a live match is never folded");
   await page.waitForSelector(".sp-news .feed li");
   ok(true, "related sports news from Lahza listed");
   await page.screenshot({ path: path.join(outDir, "sports-day-ar.png"), fullPage: true });
@@ -198,9 +218,9 @@ const noOverflow = (page) => page.evaluate(() => document.documentElement.scroll
   await page.waitForSelector(".scoreboard");
   ok(await page.$eval("html", (e) => e.dir === "ltr"), "LTR in English");
   ok(await page.$eval(".sb-score .big", (e) => e.textContent.replace(/\s/g, "") === "2-1"), "score");
-  // RTL: the home team is on the right, so the home score (2) must be drawn to the right of the away score (1)
-  ok(await page.$eval(".sb-score .big", (e) => { const [hs, , as] = e.children; return hs.getBoundingClientRect().left > as.getBoundingClientRect().left; }), "home score sits on the home team's side (not reversed in RTL)");
-  ok(await page.$eval(".sb-ht", (e) => e.textContent.includes("1 - 0")), "half-time score");
+  // This page is English (LTR): the home team is on the left, so the home score (2) is drawn left of the away score (1)
+  ok(await page.$eval(".sb-score .big", (e) => { const [hs, , as] = e.children; return hs.getBoundingClientRect().left < as.getBoundingClientRect().left; }), "home score sits on the home team's side");
+  ok(await page.$eval(".sb-ht", (e) => /1\s*-\s*0/.test(e.textContent)), "half-time score");
   const inc = await page.$$eval(".incidents li", (x) => x.map((e) => e.textContent));
   ok(inc.length === 6 && inc[0].includes("Raphinha") && inc.some((t) => t.includes("Red card")) && inc.some((t) => t.includes("Substitution")), "goals, cards and substitutions listed in order");
   ok(await page.$(".sp-attrib a") !== null, "attribution on match page");
