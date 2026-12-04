@@ -8,8 +8,9 @@ import { createClient } from "@supabase/supabase-js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const PEXELS = (Deno.env.get("PEXELS_API_KEY") || "").trim();
-const UNSPLASH = (Deno.env.get("UNSPLASH_ACCESS_KEY") || "").trim();
+// Keys: Edge Function secrets, or Supabase Vault (unsplash_access_key / pexels_api_key) via news_illustration_keys().
+let PEXELS = (Deno.env.get("PEXELS_API_KEY") || "").trim();
+let UNSPLASH = (Deno.env.get("UNSPLASH_ACCESS_KEY") || "").trim();
 const TOPICS_PER_RUN = 15;
 const PER_TOPIC = 12;
 const UTM = "utm_source=lahza_news&utm_medium=referral";
@@ -80,6 +81,11 @@ Deno.serve(async (req) => {
   const { data: ok, error } = await sb.rpc("news_check_ingest_token", { p_token: req.headers.get("x-ingest-token") ?? "" });
   if (error || ok !== true) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
   const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
+  if (!PEXELS || !UNSPLASH) {
+    const { data: keys } = await sb.rpc("news_illustration_keys");
+    PEXELS = PEXELS || String(keys?.pexels || "").trim();
+    UNSPLASH = UNSPLASH || String(keys?.unsplash || "").trim();
+  }
 
   const { data: topics, error: e1 } = await sb.from("news_illustration_topics").select("topic,query")
     .or(`refreshed_at.is.null,refreshed_at.lt.${new Date(Date.now() - 7 * 86400e3).toISOString()}${PEXELS || UNSPLASH ? ",has_stock.is.false" : ""}`)
