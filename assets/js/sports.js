@@ -93,6 +93,23 @@ function matchRow(m) {
     : h("div", { class: "mrow", dataset: { status: m.status } }, inner);
 }
 
+/** "Live now" strip: every match in play today as a large card, always above the scheduled list. Only real provider data. */
+function liveStrip(list) {
+  const live = list.filter((m) => m.status === "live");
+  if (!live.length) return null;
+  const card_ = (m) => {
+    const inner = [
+      h("span", { class: "lv-top" }, h("span", { class: "lv-badge" }, h("span", { class: "live-dot" }), L("مباشر", "LIVE")),
+        h("span", { class: "lv-min num" }, m.minute != null ? `${m.minute}'` : (ph(m.statusText) || "")), h("span", { class: "lv-comp" }, compName(m.competition || ""))),
+      h("span", { class: "lv-row" }, logo(m.homeLogo), h("span", { class: "nm" }, tName(m.home)), h("b", { class: "num" }, score(m.homeScore))),
+      h("span", { class: "lv-row" }, logo(m.awayLogo), h("span", { class: "nm" }, tName(m.away)), h("b", { class: "num" }, score(m.awayScore)))];
+    return m.slug ? h("a", { class: "lv-card", href: url({ match: m.slug }) }, inner) : h("div", { class: "lv-card" }, inner);
+  };
+  return h("section", { class: "live-now", "aria-label": L("مباشر الآن", "Live now") },
+    h("h2", {}, h("span", { class: "pulse", "aria-hidden": "true" }), L("مباشر الآن", "Live now"), h("span", { class: "count num" }, live.length)),
+    h("div", { class: "lv-track", dataset: { hscroll: "" } }, live.map(card_)));
+}
+
 const STATUS_ORDER = { live: 0, upcoming: 1, finished: 2 };
 const byKickoff = (a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3) || (a.time || "").localeCompare(b.time || "");
 
@@ -232,12 +249,35 @@ async function viewDay() {
           : show === "finished" ? L("لا مباريات منتهية في هذا اليوم بعد", "No finished matches on this day yet") : L("لا مباريات في هذا اليوم", "No matches on this day")),
         show !== "all" && counts.all ? h("button", { class: "btn", type: "button", onclick: () => { show = "all"; drawControls(); load(); } }, L(`عرض كل مباريات اليوم (${counts.all})`, `Show all of the day's matches (${counts.all})`)) : null,
         mode === "top" && res.data.length ? h("button", { class: "btn", type: "button", onclick: () => { mode = "all"; drawControls(); load(); } }, L(`عرض كل المباريات (${res.data.length})`, `Show all matches (${res.data.length})`)) : null));
-    } else put(body, matchList(list));
+    } else put(body, h("div", {}, show === "all" ? liveStrip(list) : null, matchList(list)));
     // live matches: every 30 s; today otherwise every 5 min; other days: no polling
     poll(load, day !== today() ? 0 : live ? 30e3 : 300e3);
   }
   await load();
-  body.after(await relatedNews(null, L("آخر الأخبار الرياضية", "Latest sports news")));
+  body.after(await sportsNewsSplit());
+}
+
+// Arab League members: a sports story is "Arab" when the classifier tagged one of these countries.
+const ARAB = new Set(["JO", "PS", "SA", "AE", "QA", "KW", "BH", "OM", "YE", "IQ", "SY", "LB", "EG", "SD", "LY", "TN", "DZ", "MA", "MR", "SO", "DJ", "KM"]);
+/** Latest sports news in two columns: Arab sport and international sport (by the countries each story is about). */
+async function sportsNewsSplit() {
+  const box = h("section", { class: "sp-news sp-split" });
+  if (!configured) return box;
+  try {
+    const [{ data, error }, srcs] = await Promise.all([
+      langFilter(sb.from("news_articles").select(ARTICLE_COLS).eq("status", "published").is("duplicate_of", null).eq("category", "sports"))
+        .order("published_at", { ascending: false }).limit(40),
+      loadSources()]);
+    if (error) throw error;
+    const arab = data.filter((a) => (a.countries || []).some((c) => ARAB.has(c))).slice(0, 8);
+    const intl = data.filter((a) => !(a.countries || []).some((c) => ARAB.has(c))).slice(0, 8);
+    const col = (title, cls, list) => h("div", { class: "sp-col " + cls },
+      h("div", { class: "section-head" }, h("h2", {}, title)),
+      list.length ? h("ul", { class: "feed" }, list.map((a) => card(a, srcs.get(a.source_id))))
+        : h("p", { class: "note" }, L("لا أخبار حديثة في هذا القسم الآن.", "No recent stories here right now.")));
+    box.append(col(L("الرياضة العربية", "Arab sport"), "arab", arab), col(L("الرياضة العالمية", "International sport"), "intl", intl));
+  } catch { box.append(h("p", { class: "note" }, L("تعذّر تحميل الأخبار الرياضية.", "Could not load sports news."))); }
+  return box;
 }
 
 async function viewComp(slug) {

@@ -293,3 +293,51 @@ footer.site { margin-top: 30px; }
 .wx-grid .c small { color: var(--ink-3); font-weight: 500; font-size: .72rem; direction: ltr; unicode-bidi: isolate; text-align: start; }
 .wx-grid b { font-size: 1.25rem; font-family: var(--f-head); }
 .wx-grid li:first-child button { outline: 1.5px solid var(--c-weather); }
+
+/* =====================================================================
+   Sports centre: live vs scheduled vs finished are never confused
+   ===================================================================== */
+.sp-tabs a, .sp-tabs button { box-shadow: var(--shadow-1); border: 0; background: var(--card); }
+.sp-chips a { border-radius: 999px; }
+.sp-status button[data-show="live"] { color: var(--breaking); }
+
+.live-now { margin: 4px 0 18px; }
+.live-now h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-family: var(--f-head); font-size: 1.05rem; font-weight: 800; color: var(--breaking); }
+.live-now .count { background: var(--breaking); color: #fff; border-radius: 999px; padding: 0 9px; font-size: .75rem; line-height: 1.6; }
+.lv-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 300px); gap: 12px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 6px; scroll-snap-type: x mandatory; }
+.lv-track::-webkit-scrollbar { display: none; }
+.lv-card { scroll-snap-align: start; display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); text-decoration: none; color: #fff;
+  background: linear-gradient(150deg, #b3102a, #5b0715); box-shadow: 0 10px 24px -14px rgb(179 16 42 / .8); }
+.lv-card:hover { color: #fff; filter: brightness(1.08); }
+.lv-top { display: flex; align-items: center; gap: 8px; font-size: .72rem; }
+.lv-badge { display: inline-flex; align-items: center; gap: 5px; background: #fff; color: #b3102a; font-weight: 800; padding: 2px 8px; border-radius: 999px; letter-spacing: .03em; }
+.lv-badge .live-dot { background: #e0112f; animation: sp-blink 1.2s infinite; }
+.lv-min { font-weight: 800; font-size: .85rem; direction: ltr; unicode-bidi: isolate; }
+.lv-comp { margin-inline-start: auto; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.lv-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-weight: 700; }
+.lv-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-row b { font-size: 1.35rem; font-family: var(--f-head); min-width: 1.4ch; text-align: center; }
+.lv-row .lg { width: 24px; height: 24px; background: #fff; border-radius: 50%; padding: 2px; object-fit: contain; }
+
+.mgroup { border: 0; border-radius: var(--r-md); box-shadow: var(--shadow-1); background: var(--card); }
+.mgroup h3 { background: transparent; }
+.mrow .st { align-self: center; line-height: 1.5; white-space: nowrap; }
+/* live: red edge + tinted row; upcoming: kick-off pill; finished: muted with the winner in bold */
+.mrow[data-status="live"] { background: color-mix(in srgb, var(--breaking) 7%, transparent); box-shadow: inset -3px 0 0 var(--breaking); }
+[dir="ltr"] .mrow[data-status="live"] { box-shadow: inset 3px 0 0 var(--breaking); }
+.mrow[data-status="live"] .st.live { background: var(--breaking); color: #fff; border-radius: 999px; padding: 2px 8px; justify-self: start; }
+.mrow[data-status="live"] .st.live .live-dot { background: #fff; }
+.mrow[data-status="upcoming"] .st.up { background: var(--chip); color: var(--ink); border-radius: 8px; padding: 3px 8px; justify-self: start; }
+.mrow[data-status="finished"] .st.fin { color: var(--ink-3); border: 1px solid var(--rule); border-radius: 8px; padding: 2px 7px; justify-self: start; font-weight: 700; }
+.mrow[data-status="finished"] .tm:not(.win) .nm, .mrow[data-status="finished"] .tm:not(.win) .sc { color: var(--ink-3); }
+
+/* Arab vs international sports news */
+.sp-split { display: grid; gap: 22px; margin-top: 26px; }
+@media (min-width: 900px) { .sp-split { grid-template-columns: 1fr 1fr; } }
+.sp-col { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-1); padding: 14px 16px 6px; min-width: 0; }
+.sp-col .section-head { margin: 0 0 6px; }
+.sp-col.arab .section-head h2::before { background: var(--c-sports); }
+.sp-col.intl .section-head h2::before { background: var(--c-world); }
+.sp-col .card.has-img { grid-template-columns: 58px minmax(0, 1fr) 110px; }
+.sp-col .card .img { width: 110px; height: 76px; }
+.sp-col .card p { display: none; }
