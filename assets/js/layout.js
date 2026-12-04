@@ -106,7 +106,7 @@ export function renderChrome({ active = "home" } = {}) {
   const header = h("header", { class: "masthead" },
     h("div", { class: "wrap bar" },
       h("a", { class: "brand", href: "index.html", "aria-label": L("لحظة — الصفحة الرئيسية", "Lahza — home") },
-        h("span", { class: "mark" }, ICONS.pulse()), L("لحظة", "Lahza"), h("small", {}, L("الخبر لحظة بلحظة", "World news, minute by minute"))),
+        h("span", { class: "mark" }, ICONS.pulse()), L("لحظة", "Lahza"), h("small", { lang: EN ? "ar" : "en", title: L("الخبر لحظة بلحظة", "World news, minute by minute") }, L("LAHZA", "لحظة"))),
       h("div", { class: "mast-tools" },
         livePill,
         searchForm("search", "s1"),
