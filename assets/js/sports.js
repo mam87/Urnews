@@ -1,7 +1,5 @@
-// Sports centre (sports.html): live scores and fixtures by day, competitions (table, scorers, assists, bracket),
-// match centre (goals, cards, substitutions, half-time), team and player pages, each with related Lahza news.
-// Data comes only from the provider via sports-data.js; nothing is simulated. Every view shows when the data was
-// last fetched, marks delayed (cached) data, and carries the provider's attribution link.
+// Sports centre (sports.html): 365Scores / Kooora-inspired layout — compact single-line match rows,
+// live banner, 2-column desktop view with quick standings widget & sports news, and visual match stats.
 import { sb, h, time, shortDate, date as longDate, ammanDay, configured, ARTICLE_COLS, loadSources } from "./common.js";
 import { renderChrome } from "./layout.js";
 import { EN, L, langFilter } from "./i18n.js";
@@ -15,91 +13,138 @@ const root = document.getElementById("app");
 const P = new URLSearchParams(location.search);
 const SPORT = SPORTS.some(([s]) => s === P.get("sport")) ? P.get("sport") : "football";
 const today = () => ammanDay(Date.now());
-/** replaceChildren that skips empty slots (null/false would otherwise render as text). */
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 
-// ---------- small helpers ----------
+// ---------- helpers ----------
 const tName = (n) => (EN ? n : teamAr(n) || n);
-const sportMeta = (s) => SPORTS.find(([k]) => k === s) || SPORTS[0];
-const compName = (nameOrSlug) => { const c = COMP_BY_SLUG[nameOrSlug] || COMP_BY_NAME[String(nameOrSlug || "").toLowerCase()]; return c ? (EN ? c[3] : c[2]) : EN ? nameOrSlug : compAr(nameOrSlug) || nameOrSlug; };
-/** The provider's short English phrases (status, group, round, promotion label) in the page language. */
+const compName = (nameOrSlug) => {
+  const c = COMP_BY_SLUG[nameOrSlug] || COMP_BY_NAME[String(nameOrSlug || "").toLowerCase()];
+  return c ? (EN ? c[3] : c[2]) : EN ? nameOrSlug : compAr(nameOrSlug) || nameOrSlug;
+};
 const ph = (s) => (EN ? s : phraseAr(s));
 const url = (o) => "sports.html?" + new URLSearchParams(Object.entries({ sport: SPORT, ...o }).filter(([, v]) => v !== null && v !== undefined && v !== "")).toString();
-const logo = (src, cls = "lg") => src ? h("img", { class: cls, src, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer", width: "24", height: "24", onerror: (e) => e.target.remove() }) : h("span", { class: cls + " lg-empty", "aria-hidden": "true" });
-const shiftDay = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-const dayLabel = (d) => (d === today() ? L("اليوم", "Today") : d === shiftDay(today(), -1) ? L("أمس", "Yesterday") : d === shiftDay(today(), 1) ? L("غداً", "Tomorrow") : longDate(d + "T12:00:00+03:00"));
+const logo = (src, size = 20) =>
+  src
+    ? h("img", {
+        src, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer",
+        width: String(size), height: String(size),
+        style: `width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;border-radius:3px`,
+        onerror: (e) => e.target.remove(),
+      })
+    : h("span", { "aria-hidden": "true", style: `width:${size}px;height:${size}px;border-radius:50%;background:rgba(128,128,128,.18);display:inline-block;flex-shrink:0` });
+
+const shiftDay = (d, n) => {
+  const t = new Date(d + "T12:00:00Z");
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+const dayLabel = (d) =>
+  d === today() ? L("اليوم", "Today")
+  : d === shiftDay(today(), -1) ? L("أمس", "Yesterday")
+  : d === shiftDay(today(), 1) ? L("غداً", "Tomorrow")
+  : shortDate(d + "T12:00:00+03:00");
+
 const clock = (t) => new Intl.DateTimeFormat(EN ? "en-GB" : "ar-JO-u-nu-latn", { timeZone: "Asia/Amman", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(t);
 
 function attribution() {
-  return h("p", { class: "sp-attrib" }, L("بيانات النتائج والجداول: ", "Scores & tables data: "),
+  return h("p", { class: "sp-attrib", style: "margin-top:24px;opacity:.7;font-size:12px;text-align:center" },
+    L("بيانات النتائج والجداول: ", "Scores & tables data: "),
     h("a", { href: ATTRIBUTION.href, target: "_blank", rel: "noopener", title: ATTRIBUTION.title }, ATTRIBUTION.label),
-    L(" · قد تتأخر النتائج المباشرة قليلاً عن الملعب. الأوقات بتوقيت عمّان.", " · Live scores can lag slightly behind the stadium. Times are Amman time."));
-}
-
-/** "Updated hh:mm:ss" line; marks data served from cache after a failed refresh. */
-function freshness(res) {
-  if (!res) return h("div", { class: "sp-fresh" });
-  if (!res.fetchedAt) return h("div", { class: "sp-fresh bad" }, L("تعذّر جلب البيانات من المزوّد الآن.", "Could not fetch data from the provider right now."));
-  return h("div", { class: "sp-fresh" + (res.stale ? " warn" : "") },
-    L("آخر تحديث ناجح: ", "Last successful update: "), h("b", { class: "num" }, clock(res.fetchedAt)),
-    res.stale ? h("span", { class: "chip v-allegation" }, L("بيانات متأخرة — المزوّد لا يستجيب، نعرض آخر نسخة", "Delayed — provider not responding, showing last copy")) : null);
+    L(" · الأوقات بتوقيت عمّان.", " · Times are Amman time."));
 }
 
 function errorState(res, retry) {
-  const msg = res?.error === "not_found" ? L("لم نجد هذه الصفحة لدى مزوّد البيانات.", "The data provider has no such page.")
-    : res?.error === "rate_limited" ? L("بلغنا حد الطلبات المسموح مؤقتاً. حاول بعد دقيقة.", "Request limit reached for now. Try again in a minute.")
-    : L("مزوّد البيانات الرياضية لا يستجيب حالياً. لم نعرض أي نتيجة غير مؤكدة.", "The sports data provider is not responding. No unverified score is shown.");
-  return h("div", { class: "state" }, h("h3", {}, L("البيانات غير متاحة", "Data unavailable")), h("p", {}, msg),
+  const msg = res?.error === "not_found"
+    ? L("لم نجد هذه الصفحة لدى مزوّد البيانات.", "The data provider has no such page.")
+    : res?.error === "rate_limited"
+      ? L("بلغنا حد الطلبات المسموح مؤقتاً. حاول بعد دقيقة.", "Request limit reached for now. Try again in a minute.")
+      : L("مزوّد البيانات الرياضية لا يستجيب حالياً. لم نعرض أي نتيجة غير مؤكدة.", "The sports data provider is not responding. No unverified score is shown.");
+  return h("div", { class: "state" },
+    h("h3", {}, L("البيانات غير متاحة", "Data unavailable")),
+    h("p", {}, msg),
     retry ? h("button", { class: "btn", type: "button", onclick: retry }, L("إعادة المحاولة", "Try again")) : null);
 }
 
-// ---------- polling: refresh only while the tab is visible, at a rate that fits what is on screen ----------
+// ---------- polling & slim status bar ----------
 let pollTimer = null, pollFn = null, pollEvery = 0, pollNext = 0;
 function poll(fn, everyMs) {
-  clearTimeout(pollTimer); pollFn = fn; pollEvery = everyMs; pollNext = everyMs ? Date.now() + everyMs : 0;
+  clearTimeout(pollTimer);
+  pollFn = fn;
+  pollEvery = everyMs;
+  pollNext = everyMs ? Date.now() + everyMs : 0;
   chrome.setLiveState(everyMs ? (everyMs <= 60e3 ? "live" : "polling") : "paused", new Date());
   if (everyMs) pollTimer = setTimeout(tick, everyMs);
   drawCountdown();
 }
-function tick() { if (document.visibilityState === "visible" && pollFn) pollFn(true); else if (pollEvery) { pollNext = Date.now() + pollEvery; pollTimer = setTimeout(tick, pollEvery); } }
+function tick() {
+  if (document.visibilityState === "visible" && pollFn) pollFn(true);
+  else if (pollEvery) { pollNext = Date.now() + pollEvery; pollTimer = setTimeout(tick, pollEvery); }
+}
 
-// Countdown to the next automatic refresh + a "refresh now" button (day view). Shows the real schedule of poll().
 const countdownEls = new Set();
 function drawCountdown() {
   for (const el of countdownEls) {
-    if (!el.isConnected) { if (el.dataset.seen) countdownEls.delete(el); continue; } // drop it once it has left the page
+    if (!el.isConnected) { if (el.dataset.seen) countdownEls.delete(el); continue; }
     el.dataset.seen = "1";
     const left = pollNext ? Math.max(0, Math.ceil((pollNext - Date.now()) / 1000)) : 0;
-    el.firstChild.replaceChildren(...(pollNext
-      ? [L("التحديث التلقائي خلال ", "Auto-refresh in "), h("b", { class: "num" }, left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : String(left)), left >= 60 ? "" : L(" ث", "s")]
-      : [L("التحديث التلقائي متوقف لهذا اليوم", "No auto-refresh for this day")]));
+    el.replaceChildren(...(pollNext
+      ? [L("تحديث تلقائي: ", "Auto: "), h("b", { class: "num" }, left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : `${left}${L("ث", "s")}`)]
+      : [L("تحديث يدوي", "Manual")]));
   }
 }
 setInterval(drawCountdown, 1000);
-function refreshBar() {
-  const el = h("div", { class: "sp-refresh", role: "status" }, h("span", {}),
-    h("button", { class: "btn", type: "button", onclick: () => { if (pollFn) { clearTimeout(pollTimer); pollFn(true); } } }, L("تحديث الآن", "Refresh now")));
-  countdownEls.add(el); queueMicrotask(drawCountdown);
-  return el;
+
+function statusBar(res, showRefresh = true) {
+  const countSpan = h("span", { style: "opacity:.78;font-size:12px" });
+  if (showRefresh) { countdownEls.add(countSpan); queueMicrotask(drawCountdown); }
+  return h("div", {
+    class: "sp-fresh" + (res?.stale ? " warn" : res && !res.fetchedAt ? " bad" : ""),
+    style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-radius:8px;margin:6px 0 12px;font-size:12px;background:rgba(128,128,128,.07)",
+  },
+    h("span", {},
+      res?.fetchedAt
+        ? [L("آخر تحديث: ", "Updated: "), h("b", { class: "num" }, clock(res.fetchedAt)),
+           res.stale ? h("span", { class: "chip v-allegation", style: "margin-inline-start:8px" }, L("نسخة مخزنة", "Cached")) : null]
+        : res ? L("تعذّر التحديث", "Update failed") : L("جاري التحميل…", "Loading…")),
+    showRefresh
+      ? h("span", { style: "display:inline-flex;align-items:center;gap:8px" },
+          countSpan,
+          h("button", { class: "btn", type: "button", style: "padding:3px 9px;font-size:11.5px", onclick: () => { if (pollFn) { clearTimeout(pollTimer); pollFn(true); } } }, L("تحديث", "Refresh")))
+      : null);
 }
 
-// ---------- favourite teams (this browser only) ----------
+// ---------- skeleton ----------
+function matchSkeleton(groups = 3) {
+  return h("div", { style: "display:flex;flex-direction:column;gap:12px", "aria-hidden": "true" },
+    Array.from({ length: groups }, () =>
+      h("section", { style: "border:1px solid rgba(128,128,128,.18);border-radius:12px;overflow:hidden;padding:12px" },
+        h("div", { style: "width:40%;height:15px;border-radius:6px;background:rgba(128,128,128,.16);margin-bottom:10px" }),
+        Array.from({ length: 4 }, () =>
+          h("div", { style: "height:38px;border-radius:8px;background:rgba(128,128,128,.09);margin-bottom:6px" })))));
+}
+
+// ---------- favourite teams ----------
 const FAV_KEY = "lahza-fav-teams";
-const favs = new Set((() => { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 50) : []; } catch { return []; } })());
+const favs = new Set((() => {
+  try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 50) : []; } catch { return []; }
+})());
 const favListeners = new Set();
 function toggleFav(team) {
   if (favs.has(team)) favs.delete(team); else favs.add(team);
-  try { localStorage.setItem(FAV_KEY, JSON.stringify([...favs])); } catch { /* private mode: keep for this visit */ }
+  try { localStorage.setItem(FAV_KEY, JSON.stringify([...favs])); } catch { /* ignore */ }
   for (const fn of favListeners) fn();
 }
 const isFavMatch = (m) => favs.has(m.home) || favs.has(m.away);
 
-/** Star on a match row: opens a small menu to follow the home team, the away team, or both. */
 function favStar(m) {
-  const btn = h("button", { class: "fav-star", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
-    "aria-pressed": String(isFavMatch(m)), "aria-label": L(`المفضلة: ${tName(m.home)} أو ${tName(m.away)}`, `Favourites: ${m.home} or ${m.away}`), title: L("أضف إلى فرقي المفضلة", "Add to my teams") },
-    isFavMatch(m) ? "★" : "☆");
+  const active = isFavMatch(m);
+  const btn = h("button", {
+    class: "fav-star", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
+    "aria-pressed": String(active),
+    "aria-label": L(`المفضلة: ${tName(m.home)} أو ${tName(m.away)}`, `Favourites: ${m.home} or ${m.away}`),
+    style: `border:none;background:transparent;cursor:pointer;font-size:15px;padding:4px 6px;color:${active ? "#f59e0b" : "inherit"};opacity:${active ? "1" : ".45"}`,
+  }, active ? "★" : "☆");
   btn.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
     const wrap = btn.parentElement;
@@ -116,158 +161,269 @@ function favStar(m) {
 document.addEventListener("click", (e) => { if (!e.target.closest(".fav-menu, .fav-star")) document.querySelectorAll(".fav-menu").forEach((x) => x.remove()); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".fav-menu").forEach((x) => x.remove()); });
 
-/** A match row with its favourite star. */
-const matchItem = (m) => h("div", { class: "mrow-wrap" }, matchRow(m), favStar(m));
-
-/** "My teams" block, always first on the day view: followed teams (removable) and their matches on this day. */
-function favBlock(list) {
-  const mine = list.filter(isFavMatch).sort(byKickoff);
-  return h("section", { class: "fav-block", "aria-label": L("فرقي المفضلة", "My teams") },
-    h("h2", {}, h("span", { class: "em", "aria-hidden": "true" }, "★"), L("فرقي المفضلة", "My teams"), h("span", { class: "count num" }, mine.length)),
-    favs.size ? h("div", { class: "fav-teams" }, [...favs].map((t) => h("span", { class: "chip" }, tName(t),
-      h("button", { type: "button", "aria-label": L(`إزالة ${tName(t)}`, `Remove ${t}`), onclick: () => toggleFav(t) }, "×")))) : null,
-    mine.length ? mine.map(matchItem)
-      : h("p", { class: "note" }, favs.size ? L("لا مباريات لفرقك المفضلة في هذا اليوم.", "None of your teams play on this day.")
-        : L("اضغط النجمة ☆ بجانب أي مباراة لتثبيت فريقك هنا. تُحفظ في هذا المتصفح فقط.", "Tap the ☆ next to any match to pin a team here. Saved in this browser only.")));
+// ---------- 365Scores / Kooora single-line match row ----------
+function statusPill(m) {
+  if (m.status === "live") {
+    return h("span", {
+      style: "display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#ef4444;background:rgba(239,68,68,.12);padding:2px 7px;border-radius:999px;white-space:nowrap",
+    }, h("span", { class: "live-dot" }), m.minute != null ? `${m.minute}'` : (ph(m.statusText) || L("مباشر", "LIVE")));
+  }
+  if (m.status === "finished") {
+    return h("span", { style: "font-size:11px;font-weight:600;opacity:.65;white-space:nowrap" }, L("انتهت", "FT"));
+  }
+  if (m.status === "upcoming") {
+    return h("span", { class: "num", style: "font-size:12px;font-weight:600;opacity:.85;white-space:nowrap" }, m.time ? time(m.time) : "—");
+  }
+  return h("span", { style: "font-size:11px;opacity:.65" }, ph(m.statusText) || "—");
 }
 
-// ---------- collapsible competitions (remembered in this browser) ----------
+const score = (v) => (v === null || v === undefined ? "–" : String(v));
+const pair = (a, b, sep = " - ") => [h("span", {}, score(a)), h("span", { class: "sep", "aria-hidden": "true" }, sep.trim()), h("span", {}, score(b))];
+const pairText = (a, b) => `${score(a)} - ${score(b)}`;
+
+function matchRow365(m) {
+  const scored = m.homeScore !== null && m.awayScore !== null && m.status !== "upcoming";
+  const win = scored && m.status === "finished" ? (m.homeScore > m.awayScore ? "h" : m.awayScore > m.homeScore ? "a" : "") : "";
+  const isLive = m.status === "live";
+
+  const centerBox = scored
+    ? h("span", {
+        class: "num",
+        style: `display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:54px;padding:3px 8px;border-radius:7px;font-weight:800;font-size:13.5px;background:${isLive ? "rgba(239,68,68,.14)" : "rgba(128,128,128,.11)"};color:${isLive ? "#ef4444" : "inherit"}`,
+      }, score(m.homeScore), h("span", { style: "opacity:.45" }, "-"), score(m.awayScore))
+    : h("span", {
+        style: "display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:3px 8px;border-radius:7px;font-size:11.5px;font-weight:600;opacity:.6;background:rgba(128,128,128,.07)",
+      }, L("ضد", "vs"));
+
+  const rowBody = h("div", {
+    style: "display:grid;grid-template-columns:58px minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;flex:1;min-width:0;padding:8px 10px",
+  },
+    h("span", { style: "display:flex;justify-content:flex-start" }, statusPill(m)),
+    h("span", { style: `display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;font-weight:${win === "h" ? "700" : "500"};font-size:13px` },
+      h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:end" }, tName(m.home)),
+      logo(m.homeLogo, 18)),
+    centerBox,
+    h("span", { style: `display:flex;align-items:center;justify-content:flex-start;gap:6px;min-width:0;font-weight:${win === "a" ? "700" : "500"};font-size:13px` },
+      logo(m.awayLogo, 18),
+      h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start" }, tName(m.away))));
+
+  const label = `${tName(m.home)} ${scored ? score(m.homeScore) + " - " + score(m.awayScore) : L("ضد", "vs")} ${tName(m.away)}`;
+  const link = m.slug
+    ? h("a", { href: url({ match: m.slug }), "aria-label": label, style: "display:flex;flex:1;min-width:0;text-decoration:none;color:inherit" }, rowBody)
+    : h("div", { style: "display:flex;flex:1;min-width:0" }, rowBody);
+
+  return h("div", {
+    class: "mrow-wrap",
+    style: "display:flex;align-items:center;border-top:1px solid rgba(128,128,128,.12);position:relative",
+  }, link, favStar(m));
+}
+
+function favBlock(list) {
+  if (!favs.size) return null;
+  const mine = list.filter(isFavMatch).sort(byKickoff);
+  return h("section", {
+    "aria-label": L("فرقي المفضلة", "My teams"),
+    style: "border:1px solid rgba(245,158,11,.35);border-radius:12px;overflow:hidden;margin-bottom:14px;background:rgba(245,158,11,.04)",
+  },
+    h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;background:rgba(245,158,11,.10);font-weight:700;font-size:13.5px" },
+      h("span", {}, "★ ", L("فرقي المفضلة", "My teams"), " ", h("span", { class: "num", style: "opacity:.7;font-size:12px" }, `(${mine.length})`)),
+      h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, [...favs].map((t) =>
+        h("span", { class: "chip", style: "font-size:11.5px;padding:2px 8px" }, tName(t),
+          h("button", { type: "button", style: "margin-inline-start:4px;border:none;background:none;cursor:pointer;color:inherit", "aria-label": L(`إزالة ${tName(t)}`, `Remove ${t}`), onclick: () => toggleFav(t) }, "×"))))),
+    mine.length
+      ? mine.map(matchRow365)
+      : h("p", { class: "note", style: "padding:10px 12px;margin:0;font-size:12.5px" }, L("لا مباريات لفرقك المفضلة في هذا اليوم.", "None of your teams play on this day.")));
+}
+
+function liveBanner(list) {
+  const live = list.filter((m) => m.status === "live");
+  if (!live.length) return null;
+  return h("section", {
+    "aria-label": L("مباشر الآن", "Live now"),
+    style: "border:1px solid rgba(239,68,68,.35);border-radius:12px;overflow:hidden;margin-bottom:14px",
+  },
+    h("div", { style: "display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:rgba(239,68,68,.10);font-weight:700;font-size:13.5px;color:#ef4444" },
+      h("span", { style: "display:inline-flex;align-items:center;gap:7px" }, h("span", { class: "live-dot" }), L("مباريات جارية الآن", "Live Now")),
+      h("span", { class: "num", style: "font-size:12px" }, live.length)),
+    live.map(matchRow365));
+}
+
+// ---------- collapsible league cards ----------
 const COLL_KEY = "lahza-sp-collapsed";
-const collapsed = new Set((() => { try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "[]"); return Array.isArray(v) ? v.slice(0, 200) : []; } catch { return []; } })());
+const collapsed = new Set((() => {
+  try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "[]"); return Array.isArray(v) ? v.slice(0, 200) : []; } catch { return []; }
+})());
 function setCollapsed(name, on) {
   if (on) collapsed.add(name); else collapsed.delete(name);
   try { localStorage.setItem(COLL_KEY, JSON.stringify([...collapsed])); } catch { /* ignore */ }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && pollFn && pollEvery) { clearTimeout(pollTimer); pollFn(true); } });
 
-// ---------- match rows ----------
-function statusCell(m) {
-  if (m.status === "live") return h("span", { class: "st live" }, h("span", { class: "live-dot" }), m.minute != null ? `${m.minute}'` : (ph(m.statusText) || L("مباشر", "Live")));
-  if (m.status === "finished") return h("span", { class: "st fin" }, L("انتهت", "FT"));
-  if (m.status === "upcoming") return h("span", { class: "st up num" }, m.time ? time(m.time) : "—");
-  return h("span", { class: "st" }, ph(m.statusText) || "—");
-}
-const score = (v) => (v === null || v === undefined ? "–" : String(v));
-/** Home score then away score, laid out in the page's own direction so each number sits on its team's side
- *  (home on the right in Arabic, on the left in English). Never force LTR here: that swapped the scores in RTL. */
-const pair = (a, b, sep = " - ") => [h("span", {}, score(a)), h("span", { class: "sep", "aria-hidden": "true" }, sep.trim()), h("span", {}, score(b))];
-// Plain text (tab title): spaces around "-" let the browser's bidi place each number by its team in Arabic too.
-const pairText = (a, b) => `${score(a)} - ${score(b)}`;
-
-/** One match: status / kick-off on the leading edge, then the two teams one above the other with their scores. */
-function matchRow(m) {
-  const scored = m.homeScore !== null && m.awayScore !== null && m.status !== "upcoming";
-  const win = scored && m.status === "finished" ? (m.homeScore > m.awayScore ? "h" : m.awayScore > m.homeScore ? "a" : "") : "";
-  const side = (cls, name, lg, sc, w) => h("span", { class: "tm " + cls + (w ? " win" : "") }, logo(lg), h("span", { class: "nm" }, tName(name)),
-    h("b", { class: "sc num" + (m.status === "live" ? " live" : "") }, scored ? score(sc) : ""));
-  const inner = [
-    statusCell(m),
-    h("span", { class: "teams" }, side("home", m.home, m.homeLogo, m.homeScore, win === "h"), side("away", m.away, m.awayLogo, m.awayScore, win === "a")),
-  ];
-  const label = `${tName(m.home)} ${scored ? score(m.homeScore) + " " + L("مقابل", "-") + " " + score(m.awayScore) : L("ضد", "v")} ${tName(m.away)}`;
-  return m.slug ? h("a", { class: "mrow", href: url({ match: m.slug }), "aria-label": label, dataset: { status: m.status } }, inner)
-    : h("div", { class: "mrow", dataset: { status: m.status } }, inner);
-}
-
-/** "Live now" strip: every match in play today as a large card, always above the scheduled list. Only real provider data. */
-function liveStrip(list) {
-  const live = list.filter((m) => m.status === "live");
-  if (!live.length) return null;
-  const card_ = (m) => {
-    const inner = [
-      h("span", { class: "lv-top" }, h("span", { class: "lv-badge" }, h("span", { class: "live-dot" }), L("مباشر", "LIVE")),
-        h("span", { class: "lv-min num" }, m.minute != null ? `${m.minute}'` : (ph(m.statusText) || "")), h("span", { class: "lv-comp" }, compName(m.competition || ""))),
-      h("span", { class: "lv-row" }, logo(m.homeLogo), h("span", { class: "nm" }, tName(m.home)), h("b", { class: "num" }, score(m.homeScore))),
-      h("span", { class: "lv-row" }, logo(m.awayLogo), h("span", { class: "nm" }, tName(m.away)), h("b", { class: "num" }, score(m.awayScore)))];
-    return m.slug ? h("a", { class: "lv-card", href: url({ match: m.slug }) }, inner) : h("div", { class: "lv-card" }, inner);
-  };
-  return h("section", { class: "live-now", "aria-label": L("مباشر الآن", "Live now") },
-    h("h2", {}, h("span", { class: "pulse", "aria-hidden": "true" }), L("مباشر الآن", "Live now"), h("span", { class: "count num" }, live.length)),
-    h("div", { class: "lv-track", dataset: { hscroll: "" } }, live.map(card_)));
-}
-
 const STATUS_ORDER = { live: 0, upcoming: 1, finished: 2 };
 const byKickoff = (a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3) || (a.time || "").localeCompare(b.time || "");
 
 function groupByComp(list) {
   const groups = new Map();
-  for (const m of list) { const k = m.competition || L("أخرى", "Other"); if (!groups.has(k)) groups.set(k, { name: k, logo: m.competitionLogo, items: [] }); groups.get(k).items.push(m); }
+  for (const m of list) {
+    const k = m.competition || L("أخرى", "Other");
+    if (!groups.has(k)) groups.set(k, { name: k, logo: m.competitionLogo, items: [] });
+    groups.get(k).items.push(m);
+  }
   const order = (g) => { const c = COMP_BY_NAME[g.name.toLowerCase()]; return c ? COMPETITIONS.indexOf(c) : 100; };
-  return [...groups.values()].sort((a, b) => order(a) - order(b) || b.items.some((m) => m.status === "live") - a.items.some((m) => m.status === "live") || compName(a.name).localeCompare(compName(b.name), EN ? "en" : "ar"));
+  return [...groups.values()].sort((a, b) =>
+    order(a) - order(b) ||
+    b.items.some((m) => m.status === "live") - a.items.some((m) => m.status === "live") ||
+    compName(a.name).localeCompare(compName(b.name), EN ? "en" : "ar"));
 }
 
-/** One competition card: name (linked when we feature it), match count, its matches (live first, then by kick-off). */
-function compCard(g) {
+function compCard365(g) {
   const c = COMP_BY_NAME[g.name.toLowerCase()];
   const live = g.items.filter((m) => m.status === "live").length;
-  // a folded competition opens by itself while one of its matches is live
   const folded = collapsed.has(g.name) && !live;
-  const sec = h("section", { class: "mgroup" + (folded ? " collapsed" : "") });
-  const toggle = h("button", { class: "mg-toggle", type: "button", "aria-expanded": String(!folded),
-    onclick: () => { const on = !sec.classList.contains("collapsed"); sec.classList.toggle("collapsed", on); setCollapsed(g.name, on);
-      toggle.setAttribute("aria-expanded", String(!on)); toggle.textContent = on ? L("عرض", "Show") : L("طيّ", "Hide"); } },
-    folded ? L("عرض", "Show") : L("طيّ", "Hide"));
-  sec.append(
-    h("h3", {}, logo(g.logo, "lg sm"), c ? h("a", { href: url({ comp: c[0] }) }, compName(c[0])) : compName(g.name),
-      live ? h("span", { class: "chip breaking" }, L(`${live} مباشر`, `${live} live`)) : null,
-      h("span", { class: "count num" }, g.items.length), toggle),
-    ...g.items.sort(byKickoff).map(matchItem));
-  return sec;
+
+  const rowsWrap = h("div", { style: folded ? "display:none" : "display:block" }, ...g.items.sort(byKickoff).map(matchRow365));
+  const toggle = h("button", {
+    type: "button",
+    "aria-expanded": String(!folded),
+    style: "border:none;background:transparent;cursor:pointer;font-size:12px;opacity:.7;color:inherit;padding:2px 6px",
+    onclick: () => {
+      const isHidden = rowsWrap.style.display === "none";
+      rowsWrap.style.display = isHidden ? "block" : "none";
+      setCollapsed(g.name, !isHidden);
+      toggle.setAttribute("aria-expanded", String(isHidden));
+      toggle.textContent = isHidden ? "▾" : "▸";
+    },
+  }, folded ? "▸" : "▾");
+
+  return h("section", {
+    style: "border:1px solid rgba(128,128,128,.18);border-radius:12px;overflow:hidden;margin-bottom:12px",
+  },
+    h("div", {
+      style: "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:rgba(128,128,128,.07);font-size:13px;font-weight:700",
+    },
+      h("div", { style: "display:flex;align-items:center;gap:8px;min-width:0" },
+        logo(g.logo, 18),
+        c
+          ? h("a", { href: url({ comp: c[0] }), style: "color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, compName(c[0]))
+          : h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, compName(g.name)),
+        live ? h("span", { class: "chip breaking", style: "font-size:10.5px;padding:1px 6px" }, L(`${live} مباشر`, `${live} live`)) : null),
+      h("div", { style: "display:flex;align-items:center;gap:6px;flex-shrink:0" },
+        c ? h("a", { href: url({ comp: c[0], tab: "table" }), style: "font-size:11px;font-weight:600;opacity:.75;text-decoration:none;color:inherit" }, L("الترتيب", "Table")) : null,
+        h("span", { class: "num", style: "font-size:11.5px;opacity:.6" }, `(${g.items.length})`),
+        toggle)),
+    rowsWrap);
 }
 
-/** The day's matches organised by family: national teams, European club competitions, top leagues, Arab leagues,
- *  then every other competition (folded away when there are many). */
 function matchList(list) {
   const groups = groupByComp(list);
   const famOf = (g) => COMP_BY_NAME[g.name.toLowerCase()]?.[6] || "other";
   const blocks = [];
   for (const [key, ar, en] of COMP_GROUPS) {
     const gs = groups.filter((g) => famOf(g) === key);
-    if (gs.length) blocks.push(h("section", { class: "mfam", dataset: { fam: key } }, h("h2", {}, EN ? en : ar, h("span", { class: "count num" }, gs.reduce((n, g) => n + g.items.length, 0))), gs.map(compCard)));
+    if (gs.length) {
+      blocks.push(h("div", { style: "margin-bottom:14px" },
+        h("div", { style: "font-size:12px;font-weight:700;opacity:.65;text-transform:uppercase;margin:0 4px 6px" }, EN ? en : ar),
+        gs.map(compCard365)));
+    }
   }
   const rest = groups.filter((g) => famOf(g) === "other");
   if (rest.length) {
-    const n = rest.reduce((k, g) => k + g.items.length, 0);
-    const cards = rest.map(compCard);
+    const cards = rest.map(compCard365);
     blocks.push(blocks.length && rest.length > 4
-      ? h("details", { class: "mfam other", open: rest.some((g) => g.items.some((m) => m.status === "live")) }, h("summary", {}, L("بطولات أخرى", "Other competitions"), h("span", { class: "count num" }, n)), cards)
-      : h("section", { class: "mfam other" }, blocks.length ? h("h2", {}, L("بطولات أخرى", "Other competitions"), h("span", { class: "count num" }, n)) : null, cards));
+      ? h("details", { open: rest.some((g) => g.items.some((m) => m.status === "live")), style: "margin-top:8px" },
+          h("summary", { style: "cursor:pointer;font-size:13px;font-weight:700;padding:8px 4px;opacity:.8" },
+            L("بطولات أخرى", "Other competitions"), ` (${rest.reduce((n, g) => n + g.items.length, 0)})`),
+          cards)
+      : h("div", {}, cards));
   }
-  return h("div", { class: "mlist" }, blocks);
+  return h("div", {}, blocks);
 }
 
-/** Matches for one Amman calendar day: the provider's days are UTC, so two UTC days are merged and filtered. */
 async function dayFixtures({ day, competition, force }) {
   const live = day === today();
   const [a, b] = await Promise.all([shiftDay(day, -1), day].map((d) => sports.fixtures({ sport: SPORT, date: d, competition, live, force })));
   if (!a.data && !b.data) return { data: null, fetchedAt: null, stale: false, error: b.error || a.error };
   const seen = new Set();
-  const data = [...(a.data || []), ...(b.data || [])].filter((m) => m.time && ammanDay(m.time) === day && !seen.has(m.url || m.home + m.away + m.time) && seen.add(m.url || m.home + m.away + m.time));
+  const data = [...(a.data || []), ...(b.data || [])].filter((m) =>
+    m.time && ammanDay(m.time) === day && !seen.has(m.url || m.home + m.away + m.time) && seen.add(m.url || m.home + m.away + m.time));
   return { data, fetchedAt: Math.min(a.fetchedAt || Infinity, b.fetchedAt || Infinity), stale: a.stale || b.stale || !a.data || !b.data, error: a.error || b.error };
 }
 
 function dayNav(day, onPick) {
-  const input = h("input", { type: "date", value: day, "aria-label": L("اختر يوماً", "Pick a day"), onchange: (e) => isDate(e.target.value) && onPick(e.target.value) });
-  return h("div", { class: "sp-days" },
+  const input = h("input", { type: "date", value: day, "aria-label": L("اختر يوماً", "Pick a day"), style: "font-size:12px;padding:4px 6px", onchange: (e) => isDate(e.target.value) && onPick(e.target.value) });
+  return h("div", { class: "sp-days", style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px" },
     h("button", { class: "btn", type: "button", onclick: () => onPick(shiftDay(day, -1)), "aria-label": L("اليوم السابق", "Previous day") }, EN ? "‹" : "›"),
-    [-1, 0, 1].map((n) => { const d = shiftDay(today(), n); return h("button", { class: "btn", type: "button", "aria-pressed": String(d === day), onclick: () => onPick(d) }, dayLabel(d)); }),
+    [-1, 0, 1].map((n) => {
+      const d = shiftDay(today(), n);
+      return h("button", { class: "btn", type: "button", "aria-pressed": String(d === day), onclick: () => onPick(d) }, dayLabel(d));
+    }),
     h("button", { class: "btn", type: "button", onclick: () => onPick(shiftDay(day, 1)), "aria-label": L("اليوم التالي", "Next day") }, EN ? "›" : "‹"),
     input);
 }
 
+// ---------- Quick Mini-Standings Sidebar Widget (365Scores / Kooora style) ----------
+async function quickStandingsWidget() {
+  if (SPORT !== "football") return null;
+  const tableComps = COMPETITIONS.filter((c) => c[4] !== false);
+  if (!tableComps.length) return null;
+
+  let activeSlug = tableComps[0][0];
+  const select = h("select", {
+    "aria-label": L("اختر بطولة", "Select league"),
+    style: "font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(128,128,128,.25);background:transparent;color:inherit;max-width:170px",
+    onchange: (e) => { activeSlug = e.target.value; loadMini(); },
+  }, tableComps.map((c) => h("option", { value: c[0] }, EN ? c[3] : c[2])));
+
+  const body = h("div", { style: "padding:8px 10px;font-size:12px" }, L("جاري تحميل الترتيب…", "Loading standings…"));
+  const fullLink = h("a", { href: url({ comp: activeSlug, tab: "table" }), style: "font-size:11.5px;text-decoration:none;opacity:.8" }, L("الجدول الكامل ↗", "Full table ↗"));
+
+  async function loadMini() {
+    fullLink.href = url({ comp: activeSlug, tab: "table" });
+    body.replaceChildren(h("p", { class: "note", style: "margin:6px 0" }, L("جاري التحميل…", "Loading…")));
+    const res = await sports.standings({ sport: SPORT, slug: activeSlug });
+    const rows = res?.data?.tables?.[0]?.rows?.slice(0, 8) || [];
+    if (!rows.length) {
+      body.replaceChildren(h("p", { class: "note", style: "margin:6px 0" }, L("الترتيب غير متاح حالياً.", "Standings unavailable.")));
+      return;
+    }
+    body.replaceChildren(
+      h("table", { style: "width:100%;border-collapse:collapse;font-size:12px" },
+        h("thead", {},
+          h("tr", { style: "opacity:.6;border-bottom:1px solid rgba(128,128,128,.15)" },
+            h("th", { style: "text-align:start;padding:4px" }, "#"),
+            h("th", { style: "text-align:start;padding:4px" }, L("الفريق", "Team")),
+            h("th", { style: "text-align:center;padding:4px" }, L("ل", "P")),
+            h("th", { style: "text-align:end;padding:4px" }, L("ن", "Pts")))),
+        h("tbody", {}, rows.map((r) =>
+          h("tr", { style: "border-bottom:1px solid rgba(128,128,128,.08)" },
+            h("td", { class: "num", style: "padding:5px 4px;opacity:.75" }, r.pos),
+            h("td", { style: "padding:5px 4px" },
+              h("a", { href: url({ team: r.team_slug }), style: "display:flex;align-items:center;gap:6px;text-decoration:none;color:inherit" },
+                logo(r.team_logo, 16),
+                h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px" }, tName(r.team)))),
+            h("td", { class: "num", style: "text-align:center;padding:5px 4px;opacity:.8" }, r.p),
+            h("td", { class: "num", style: "text-align:end;padding:5px 4px;font-weight:700" }, r.pts))))));
+  }
+
+  loadMini();
+  return h("section", { style: "border:1px solid rgba(128,128,128,.18);border-radius:12px;overflow:hidden;margin-bottom:16px" },
+    h("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;background:rgba(128,128,128,.07)" },
+      h("b", { style: "font-size:13px" }, "📊 ", L("الترتيب السريع", "Quick Table")),
+      select),
+    body,
+    h("div", { style: "padding:6px 12px;border-top:1px solid rgba(128,128,128,.12);text-align:end" }, fullLink));
+}
+
 // ---------- related Lahza news ----------
 async function relatedNews(aliases, title = L("آخر الأخبار", "Latest news")) {
-  const box = h("section", { class: "sp-news" }, h("div", { class: "section-head" }, h("h2", {}, title)));
+  const box = h("section", { class: "sp-news", style: "margin-top:20px" }, h("div", { class: "section-head" }, h("h2", {}, title)));
   if (!configured) return box;
-  // aliases null → the latest sports stories; otherwise stories whose headline names the team / player / competition
   const terms = aliases ? [...new Set(aliases)].filter(Boolean).slice(0, 6) : [];
   if (aliases && !terms.length) return box;
   let qb = langFilter(sb.from("news_articles").select(ARTICLE_COLS).eq("status", "published").is("duplicate_of", null).eq("category", "sports"));
   if (terms.length) qb = qb.or(terms.flatMap((a) => [`title.ilike.*${a}*`, `title_en.ilike.*${a}*`]).join(","));
   try {
-    const [{ data, error }, srcs] = await Promise.all([
-      qb.order("published_at", { ascending: false }).limit(8),
-      loadSources()]);
+    const [{ data, error }, srcs] = await Promise.all([qb.order("published_at", { ascending: false }).limit(8), loadSources()]);
     if (error) throw error;
     box.append(data.length ? h("ul", { class: "feed" }, data.map((a) => card(a, srcs.get(a.source_id))))
       : h("p", { class: "note" }, L("لا أخبار حديثة مرتبطة في مصادر لحظة الآن.", "No recent related stories in Lahza's sources.")));
@@ -275,85 +431,134 @@ async function relatedNews(aliases, title = L("آخر الأخبار", "Latest n
   return box;
 }
 
-// ---------- header / navigation ----------
+// ---------- header ----------
 function header(sub) {
-  const form = h("form", { class: "sp-search", role: "search", action: "sports.html" },
+  const hasComp = Boolean(P.get("comp"));
+  const form = h("form", { class: "sp-search", role: "search", action: "sports.html", style: "margin:0;flex:1;min-width:200px;max-width:300px" },
     h("input", { type: "hidden", name: "sport", value: SPORT }),
     h("label", { class: "sr-only", for: "spq" }, L("ابحث عن فريق أو لاعب أو بطولة", "Search a team, player or competition")),
-    h("input", { id: "spq", name: "q", type: "search", minlength: "2", maxlength: "60", value: P.get("q") || "", placeholder: L("ابحث عن فريق أو لاعب أو بطولة…", "Team, player or competition…") }));
-  return h("div", { class: "sp-head" },
-    h("div", { class: "section-head" }, h("h1", {}, h("a", { href: url({}) }, L("المركز الرياضي", "Sports Centre"))), sub ? h("span", { class: "meta" }, sub) : null),
-    h("nav", { class: "sp-tabs", "aria-label": L("الرياضات", "Sports") }, SPORTS.map(([s, ar, en, ic]) =>
-      h("a", { href: "sports.html?sport=" + s, "aria-current": s === SPORT ? "page" : null }, ic, " ", EN ? en : ar))),
-    SPORT === "football" ? h("nav", { class: "sp-chips", "aria-label": L("البطولات", "Competitions") }, COMP_GROUPS.flatMap(([key, ar, en]) => [
-      h("span", { class: "sp-chip-group" }, EN ? en : ar),
-      ...COMPETITIONS.filter((c) => c[6] === key).map((c) => h("a", { href: url({ comp: c[0] }), "aria-current": P.get("comp") === c[0] ? "page" : null }, EN ? c[3] : c[2]))])) : null,
-    form);
+    h("input", { id: "spq", name: "q", type: "search", minlength: "2", maxlength: "60", value: P.get("q") || "", placeholder: L("ابحث عن فريق أو بطولة…", "Search team or league…") }));
+
+  const leaguesDrawer = SPORT === "football"
+    ? h("nav", { class: "sp-chips", "aria-label": L("البطولات", "Competitions"), style: hasComp ? "display:flex;margin-top:8px" : "display:none;margin-top:8px" },
+        COMP_GROUPS.flatMap(([key, ar, en]) => [
+          h("span", { class: "sp-chip-group" }, EN ? en : ar),
+          ...COMPETITIONS.filter((c) => c[6] === key).map((c) =>
+            h("a", { href: url({ comp: c[0] }), "aria-current": P.get("comp") === c[0] ? "page" : null }, EN ? c[3] : c[2])),
+        ]))
+    : null;
+
+  const leaguesToggle = SPORT === "football"
+    ? h("button", {
+        type: "button", class: "btn", "aria-expanded": String(hasComp), style: "white-space:nowrap",
+        onclick: (e) => {
+          const open = leaguesDrawer.style.display !== "none";
+          leaguesDrawer.style.display = open ? "none" : "flex";
+          e.currentTarget.setAttribute("aria-expanded", String(!open));
+        },
+      }, "🏆 ", L("البطولات", "Leagues"))
+    : null;
+
+  return h("div", { class: "sp-head", style: "margin-bottom:10px" },
+    h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px" },
+      h("div", {},
+        h("h1", { style: "margin:0;font-size:20px" }, h("a", { href: url({}) }, L("المركز الرياضي", "Sports Centre"))),
+        sub ? h("span", { class: "meta", style: "font-size:12px" }, sub) : null),
+      h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1;justify-content:flex-end" }, form, leaguesToggle)),
+    h("nav", { class: "sp-tabs", "aria-label": L("الرياضات", "Sports"), style: "margin-top:8px" },
+      SPORTS.map(([s, ar, en, ic]) => h("a", { href: "sports.html?sport=" + s, "aria-current": s === SPORT ? "page" : null }, ic, " ", EN ? en : ar))),
+    leaguesDrawer);
 }
 
-// ---------- views ----------
+// ---------- main day view (365Scores / Kooora 2-column layout) ----------
 async function viewDay() {
   let day = isDate(P.get("date")) ? P.get("date") : today();
   let mode = SPORT === "football" ? (P.get("all") === "1" ? "all" : "top") : "all";
   let show = ["live", "upcoming", "finished"].includes(P.get("show")) ? P.get("show") : "all";
   let counts = { all: 0, live: 0, upcoming: 0, finished: 0 };
-  const body = h("div", {});
+
+  const body = h("div", {}, matchSkeleton(3));
   const fresh = h("div", {});
   const controls = h("div", { class: "sp-controls" });
   const favBox = h("div", {});
-  const main = h("div", { class: "sp-day-main" }, favBox, body);
-  const layout = h("div", { class: "sp-day-layout" }, main);
-  root.replaceChildren(header(L("نتائج ومباريات مباشرة", "Live scores & fixtures")), controls, fresh, layout, attribution());
+  const newsBox = h("div", {});
+  const standingsBox = h("div", {});
+
+  const mainCol = h("div", { style: "min-width:0;flex:2 1 540px" }, favBox, body);
+  const sideCol = h("aside", { style: "min-width:0;flex:1 1 300px" }, standingsBox, newsBox);
+  const grid2Col = h("div", { style: "display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px" }, mainCol, sideCol);
+
+  root.replaceChildren(header(L("نتائج حية وجداول البطولات", "Live scores & tables")), controls, fresh, grid2Col, attribution());
   let lastList = null;
-  favListeners.add(() => { if (lastList) load(false, true); }); // re-draw from the cache, no new request
+  favListeners.add(() => { if (lastList) load(false, true); });
   document.title = L("المركز الرياضي — لحظة", "Sports Centre — Lahza");
 
   const drawControls = () => controls.replaceChildren(
-    dayNav(day, (d) => { day = d; history.replaceState(null, "", url({ date: d === today() ? null : d, all: mode === "all" && SPORT === "football" ? 1 : null })); drawControls(); load(); }),
+    dayNav(day, (d) => {
+      day = d;
+      history.replaceState(null, "", url({ date: d === today() ? null : d, all: mode === "all" && SPORT === "football" ? 1 : null }));
+      drawControls();
+      load();
+    }),
     h("div", { class: "sp-filters" },
       SPORT === "football" ? h("div", { class: "seg", role: "group" },
-        [["top", L("البطولات الكبرى", "Major competitions")], ["all", L("كل المباريات", "All matches")]].map(([v, t]) =>
+        [["top", L("أهم البطولات", "Top")], ["all", L("الكل", "All")]].map(([v, t]) =>
           h("button", { type: "button", "aria-pressed": String(mode === v), onclick: () => { mode = v; drawControls(); load(); } }, t))) : null,
       h("div", { class: "seg sp-status", role: "group", "aria-label": L("حالة المباراة", "Match status") },
-        [["all", L("الكل", "All")], ["live", L("مباشر", "Live")], ["upcoming", L("القادمة", "Upcoming")], ["finished", L("المنتهية", "Finished")]].map(([v, t]) =>
+        [["all", L("الكل", "All")], ["live", L("مباشر", "Live")], ["upcoming", L("قادمة", "Upcoming")], ["finished", L("انتهت", "FT")]].map(([v, t]) =>
           h("button", { type: "button", dataset: { show: v }, "aria-pressed": String(show === v), onclick: () => { show = v; drawControls(); load(); } },
-            v === "live" ? h("span", { class: "live-dot" }) : null, t, h("span", { class: "n num" }, counts[v])))),
-      refreshBar()));
+            v === "live" ? h("span", { class: "live-dot" }) : null, t, h("span", { class: "n num" }, counts[v]))))));
   drawControls();
 
   async function load(force = false, quiet = false) {
-    if (!force && !quiet) put(body, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li"), h("li")));
+    if (!force && !quiet) put(body, matchSkeleton(3));
     const res = await dayFixtures({ day, force });
-    fresh.replaceChildren(freshness(res));
-    if (!res.data) { put(body, errorState(res, () => load(true))); poll(load, day === today() ? 120e3 : 0); return; }
-    let list = res.data;
+    fresh.replaceChildren(statusBar(res, day === today()));
+    if (!res.data) {
+      put(body, errorState(res, () => load(true)));
+      poll(load, day === today() ? 120e3 : 0);
+      return;
+    }
     lastList = res.data;
-    favBox.replaceChildren(favBlock(res.data));
-    if (mode === "top") list = list.filter((m) => COMP_BY_NAME[(m.competition || "").toLowerCase()]);
+    put(favBox, favBlock(res.data));
+
+    let list = res.data;
+    if (mode === "top") {
+      const topList = list.filter((m) => COMP_BY_NAME[(m.competition || "").toLowerCase()]);
+      if (!topList.length && list.length && P.get("all") !== "0") mode = "all";
+      else list = topList;
+    }
+
     counts = { all: list.length, live: 0, upcoming: 0, finished: 0 };
     for (const m of list) if (m.status in counts) counts[m.status]++;
     drawControls();
+
     if (show !== "all") list = list.filter((m) => m.status === show);
     const live = res.data.some((m) => m.status === "live");
+
     if (!list.length) {
       put(body, h("div", { class: "state" },
-        h("h3", {}, show === "live" ? L("لا مباريات مباشرة الآن", "No live matches right now") : show === "upcoming" ? L("لا مباريات قادمة في هذا اليوم", "No upcoming matches on this day")
-          : show === "finished" ? L("لا مباريات منتهية في هذا اليوم بعد", "No finished matches on this day yet") : L("لا مباريات في هذا اليوم", "No matches on this day")),
-        show !== "all" && counts.all ? h("button", { class: "btn", type: "button", onclick: () => { show = "all"; drawControls(); load(); } }, L(`عرض كل مباريات اليوم (${counts.all})`, `Show all of the day's matches (${counts.all})`)) : null,
-        mode === "top" && res.data.length ? h("button", { class: "btn", type: "button", onclick: () => { mode = "all"; drawControls(); load(); } }, L(`عرض كل المباريات (${res.data.length})`, `Show all matches (${res.data.length})`)) : null));
-    } else put(body, h("div", {}, show === "all" ? liveStrip(list) : null, matchList(list)));
-    // live matches: every 30 s; today otherwise every 5 min; other days: no polling
+        h("h3", {},
+          show === "live" ? L("لا مباريات مباشرة الآن", "No live matches right now")
+          : show === "upcoming" ? L("لا مباريات قادمة في هذا اليوم", "No upcoming matches on this day")
+          : show === "finished" ? L("لا مباريات منتهية في هذا اليوم بعد", "No finished matches on this day yet")
+          : L("لا مباريات في هذا اليوم", "No matches on this day")),
+        show !== "all" && counts.all ? h("button", { class: "btn", type: "button", onclick: () => { show = "all"; drawControls(); load(); } }, L(`عرض الكل (${counts.all})`, `Show all (${counts.all})`)) : null,
+        mode === "top" && res.data.length ? h("button", { class: "btn", type: "button", onclick: () => { mode = "all"; drawControls(); load(); } }, L(`عرض كل البطولات (${res.data.length})`, `Show all (${res.data.length})`)) : null));
+    } else {
+      put(body, h("div", {}, show === "all" ? liveBanner(list) : null, matchList(list)));
+    }
     poll(load, day !== today() ? 0 : live ? 30e3 : 300e3);
   }
-  await load();
-  layout.append(await sportsNewsSplit());
+
+  const [, miniEl, newsEl] = await Promise.all([load(), quickStandingsWidget(), sportsNewsSplit()]);
+  if (miniEl) standingsBox.replaceChildren(miniEl);
+  newsBox.replaceChildren(newsEl);
 }
 
-// Arab League members: a sports story is "Arab" when the classifier tagged one of these countries.
 const ARAB = new Set(["JO", "PS", "SA", "AE", "QA", "KW", "BH", "OM", "YE", "IQ", "SY", "LB", "EG", "SD", "LY", "TN", "DZ", "MA", "MR", "SO", "DJ", "KM"]);
-/** Latest sports news in two columns: Arab sport and international sport (by the countries each story is about). */
 async function sportsNewsSplit() {
-  const box = h("section", { class: "sp-news sp-split" });
+  const box = h("section", { style: "border:1px solid rgba(128,128,128,.18);border-radius:12px;overflow:hidden;padding:10px 12px" });
   if (!configured) return box;
   try {
     const [{ data, error }, srcs] = await Promise.all([
@@ -361,17 +566,37 @@ async function sportsNewsSplit() {
         .order("published_at", { ascending: false }).limit(40),
       loadSources()]);
     if (error) throw error;
-    const arab = data.filter((a) => (a.countries || []).some((c) => ARAB.has(c))).slice(0, 8);
-    const intl = data.filter((a) => !(a.countries || []).some((c) => ARAB.has(c))).slice(0, 8);
-    const col = (title, cls, list) => h("div", { class: "sp-col " + cls },
-      h("div", { class: "section-head" }, h("h2", {}, title)),
-      list.length ? h("ul", { class: "feed" }, list.map((a) => card(a, srcs.get(a.source_id))))
-        : h("p", { class: "note" }, L("لا أخبار حديثة في هذا القسم الآن.", "No recent stories here right now.")));
-    box.append(col(L("الرياضة العربية", "Arab sport"), "arab", arab), col(L("الرياضة العالمية", "International sport"), "intl", intl));
-  } catch { box.append(h("p", { class: "note" }, L("تعذّر تحميل الأخبار الرياضية.", "Could not load sports news."))); }
+
+    let tab = "all";
+    const arab = data.filter((a) => (a.countries || []).some((c) => ARAB.has(c))).slice(0, 6);
+    const intl = data.filter((a) => !(a.countries || []).some((c) => ARAB.has(c))).slice(0, 6);
+    const all = data.slice(0, 6);
+
+    const head = h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px" },
+      h("b", { style: "font-size:13.5px" }, "📰 ", L("أخبار الرياضة", "Sports News")));
+    const seg = h("div", { class: "seg", role: "group" });
+    const feed = h("ul", { class: "feed" });
+
+    const drawNews = () => {
+      seg.replaceChildren(
+        [["all", L("الكل", "All")], ["arab", L("عربية", "Arab")], ["intl", L("عالمية", "World")]].map(([k, t]) =>
+          h("button", { type: "button", style: "font-size:11.5px;padding:3px 8px", "aria-pressed": String(tab === k), onclick: () => { tab = k; drawNews(); } }, t)));
+      const list = tab === "arab" ? arab : tab === "intl" ? intl : all;
+      feed.replaceChildren(
+        ...(list.length ? list.map((a) => card(a, srcs.get(a.source_id)))
+          : [h("li", { class: "note" }, L("لا أخبار حديثة هنا الآن.", "No recent stories here."))]));
+    };
+
+    head.append(seg);
+    box.append(head, feed);
+    drawNews();
+  } catch {
+    box.append(h("p", { class: "note" }, L("تعذّر تحميل الأخبار الرياضية.", "Could not load sports news.")));
+  }
   return box;
 }
 
+// ---------- competition view ----------
 async function viewComp(slug) {
   const c = COMP_BY_SLUG[slug];
   const name = c ? compName(slug) : slug;
@@ -380,50 +605,62 @@ async function viewComp(slug) {
   let day = isDate(P.get("date")) ? P.get("date") : today();
   const tabs = h("nav", { class: "sp-tabs sub", "aria-label": name });
   const fresh = h("div", {});
-  const body = h("div", {});
+  const body = h("div", {}, matchSkeleton(2));
   root.replaceChildren(header(name), tabs, fresh, body, attribution());
 
-  const TABS = [["matches", L("المباريات", "Matches")], ...(c?.[4] !== false ? [["table", L("الترتيب", "Table")], ["scorers", L("الهدافون", "Top scorers")], ["assists", L("صناعة الأهداف", "Assists")]] : []), ...(c?.[5] ? [["bracket", L("الأدوار الإقصائية", "Bracket")]] : [])];
-  const drawTabs = () => tabs.replaceChildren(...TABS.map(([k, t]) => h("button", { type: "button", "aria-pressed": String(k === tab), onclick: () => { tab = k; history.replaceState(null, "", url({ comp: slug, tab: k })); drawTabs(); load(); } }, t)));
+  const TABS = [
+    ["matches", L("المباريات", "Matches")],
+    ...(c?.[4] !== false ? [["table", L("الترتيب", "Table")], ["scorers", L("الهدافون", "Top scorers")], ["assists", L("صناعة الأهداف", "Assists")]] : []),
+    ...(c?.[5] ? [["bracket", L("الأدوار الإقصائية", "Bracket")]] : []),
+  ];
+  const drawTabs = () => tabs.replaceChildren(...TABS.map(([k, t]) =>
+    h("button", { type: "button", "aria-pressed": String(k === tab), onclick: () => { tab = k; history.replaceState(null, "", url({ comp: slug, tab: k })); drawTabs(); load(); } }, t)));
   drawTabs();
 
   async function findDay(dir) {
     put(body, h("p", { class: "note" }, L("نبحث عن أقرب يوم مباريات…", "Looking for the nearest match day…")));
-    for (let i = 1; i <= 10; i++) { const d = shiftDay(day, dir * i); const r = await dayFixtures({ day: d, competition: slug }); if (r.data?.length) { day = d; return load(); } if (!r.data) break; }
+    for (let i = 1; i <= 10; i++) {
+      const d = shiftDay(day, dir * i);
+      const r = await dayFixtures({ day: d, competition: slug });
+      if (r.data?.length) { day = d; return load(); }
+      if (!r.data) break;
+    }
     put(body, h("div", { class: "state" }, L("لم نجد مباريات خلال الأيام العشرة.", "No matches found within ten days.")));
   }
 
   async function load(force = false) {
     poll(null, 0);
-    if (!force) put(body, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li")));
+    if (!force) put(body, matchSkeleton(2));
     if (tab === "matches") {
       const res = await dayFixtures({ day, competition: slug, force });
-      fresh.replaceChildren(freshness(res));
+      fresh.replaceChildren(statusBar(res, day === today()));
       if (!res.data) return put(body, errorState(res, () => load(true)));
       put(body, dayNav(day, (d) => { day = d; load(); }),
-        res.data.length ? matchList(res.data) : h("div", { class: "state" }, h("h3", {}, L("لا مباريات في هذا اليوم", "No matches on this day")),
-          h("div", { class: "toolbar", style: "justify-content:center" },
-            h("button", { class: "btn", type: "button", onclick: () => findDay(-1) }, L("آخر يوم مباريات", "Previous match day")),
-            h("button", { class: "btn btn-primary", type: "button", onclick: () => findDay(1) }, L("أقرب يوم مباريات قادم", "Next match day")))));
+        res.data.length ? matchList(res.data)
+          : h("div", { class: "state" },
+              h("h3", {}, L("لا مباريات في هذا اليوم", "No matches on this day")),
+              h("div", { class: "toolbar", style: "justify-content:center" },
+                h("button", { class: "btn", type: "button", onclick: () => findDay(-1) }, L("آخر يوم مباريات", "Previous match day")),
+                h("button", { class: "btn btn-primary", type: "button", onclick: () => findDay(1) }, L("أقرب يوم مباريات قادم", "Next match day")))));
       const live = res.data.some((m) => m.status === "live");
       poll(load, day !== today() ? 0 : live ? 30e3 : 300e3);
       return;
     }
     if (tab === "table") {
       const res = await sports.standings({ sport: SPORT, slug });
-      fresh.replaceChildren(freshness(res));
+      fresh.replaceChildren(statusBar(res, false));
       if (!res.data) return put(body, errorState(res, () => load(true)));
       return put(body, ...(res.data.tables || []).map(standingsTable));
     }
     if (tab === "scorers" || tab === "assists") {
       const res = await sports.scorers({ sport: SPORT, slug, stat: tab === "assists" ? "assists" : "goals" });
-      fresh.replaceChildren(freshness(res));
+      fresh.replaceChildren(statusBar(res, false));
       if (!res.data) return put(body, errorState(res, () => load(true)));
       return put(body, scorersTable(res.data.scorers || [], tab));
     }
     if (tab === "bracket") {
       const res = await sports.bracket({ sport: SPORT, slug });
-      fresh.replaceChildren(freshness(res));
+      fresh.replaceChildren(statusBar(res, false));
       if (!res.data) return put(body, errorState(res, () => load(true)));
       return put(body, bracketView(res.data));
     }
@@ -441,7 +678,7 @@ function standingsTable(t) {
       h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, L("الفريق", "Team")), h("th", {}, L("لعب", "P")), h("th", { class: "sp-opt" }, L("فاز", "W")), h("th", { class: "sp-opt" }, L("تعادل", "D")), h("th", { class: "sp-opt" }, L("خسر", "L")), h("th", { class: "sp-opt" }, L("الأهداف", "Goals")), h("th", {}, L("الفارق", "GD")), h("th", {}, L("النقاط", "Pts")))),
       h("tbody", {}, rows.map((r) => h("tr", {},
         h("td", { class: "num", style: /^#[0-9a-f]{3,8}$/i.test(r.promo_color || "") ? `border-inline-start: 4px solid ${r.promo_color}` : "" }, r.pos),
-        h("td", {}, h("a", { class: "tcell", href: url({ team: r.team_slug }) }, logo(r.team_logo), tName(r.team))),
+        h("td", {}, h("a", { class: "tcell", href: url({ team: r.team_slug }) }, logo(r.team_logo, 20), tName(r.team))),
         h("td", { class: "num" }, r.p), h("td", { class: "num sp-opt" }, r.w), h("td", { class: "num sp-opt" }, r.d), h("td", { class: "num sp-opt" }, r.l),
         h("td", { class: "num sp-opt", dir: "ltr" }, `${r.gf}:${r.ga}`), h("td", { class: "num", dir: "ltr" }, r.gd > 0 ? "+" + r.gd : r.gd), h("td", { class: "num pts" }, r.pts)))))),
     promos.size ? h("ul", { class: "sp-legend" }, [...promos].map(([n, col]) => h("li", {}, h("span", { style: `background:${/^#[0-9a-f]{3,8}$/i.test(col) ? col : "transparent"}` }), ph(n)))) : null);
@@ -453,7 +690,7 @@ function scorersTable(list, tab) {
     h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, L("اللاعب", "Player")), h("th", { class: "sp-opt" }, L("الفريق", "Team")), h("th", {}, L("أهداف", "Goals")), h("th", {}, L("صناعة", "Assists")), h("th", { class: "sp-opt" }, L("مباريات", "Apps")))),
     h("tbody", {}, list.map((s) => h("tr", {},
       h("td", { class: "num" }, s.rank),
-      h("td", {}, h("a", { class: "tcell", href: url({ player: s.player_slug }) }, logo(s.player_logo || s.team_logo), s.player)),
+      h("td", {}, h("a", { class: "tcell", href: url({ player: s.player_slug }) }, logo(s.player_logo || s.team_logo, 20), s.player)),
       h("td", { class: "sp-opt" }, h("a", { href: url({ team: s.team_slug }) }, tName(s.team))),
       h("td", { class: "num" + (tab !== "assists" ? " pts" : "") }, s.goals), h("td", { class: "num" + (tab === "assists" ? " pts" : "") }, s.assists), h("td", { class: "num sp-opt" }, s.matches))))));
 }
@@ -462,9 +699,10 @@ function bracketView(b) {
   const rounds = b.rounds || [];
   if (!rounds.length) return h("div", { class: "state" }, L("لا أدوار إقصائية منشورة بعد.", "No knockout rounds published yet."));
   return h("div", { class: "sp-bracket" }, rounds.map((r) => h("section", { class: "mgroup" }, h("h3", {}, ph(r.name)),
-    (r.matchups || []).map((m) => matchRow({ home: m.home, away: m.away, homeLogo: m.home_logo, awayLogo: m.away_logo, homeScore: m.home_score ?? null, awayScore: m.away_score ?? null, status: m.home_score != null ? "finished" : "upcoming", statusText: m.status || "", time: null, slug: null })))));
+    (r.matchups || []).map((m) => matchRow365({ home: m.home, away: m.away, homeLogo: m.home_logo, awayLogo: m.away_logo, homeScore: m.home_score ?? null, awayScore: m.away_score ?? null, status: m.home_score != null ? "finished" : "upcoming", statusText: m.status || "", time: null, slug: null })))));
 }
 
+// ---------- 365Scores-style Match Center with Visual Stat Bars ----------
 const INCIDENT = (t = "") => {
   const s = t.toLowerCase();
   if (s.includes("own goal")) return ["⚽", L("هدف عكسي", "Own goal")];
@@ -479,30 +717,46 @@ const INCIDENT = (t = "") => {
   return ["•", t];
 };
 
+function statBarRow(s) {
+  const hVal = parseFloat(String(s.home ?? "0").replace("%", "")) || 0;
+  const aVal = parseFloat(String(s.away ?? "0").replace("%", "")) || 0;
+  const total = hVal + aVal || 1;
+  const hPct = Math.round((hVal / total) * 100);
+  const aPct = 100 - hPct;
+  return h("div", { style: "margin-bottom:10px" },
+    h("div", { style: "display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px" },
+      h("b", { class: "num" }, s.home ?? "–"),
+      h("span", { style: "opacity:.8" }, s.name || s.type || s.label || ""),
+      h("b", { class: "num" }, s.away ?? "–")),
+    h("div", { style: "display:flex;height:6px;border-radius:999px;overflow:hidden;gap:2px;background:rgba(128,128,128,.12)" },
+      h("div", { style: `width:${hPct}%;background:#2563eb;border-radius:999px` }),
+      h("div", { style: `width:${aPct}%;background:#ef4444;border-radius:999px` })));
+}
+
 async function viewMatch(slug) {
   const fresh = h("div", {});
-  const body = h("div", {}, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li")));
+  const body = h("div", {}, matchSkeleton(1));
   root.replaceChildren(header(), fresh, body, attribution());
   let newsShown = false;
 
   async function load(force = false) {
     const res = await sports.match({ sport: SPORT, slug, live: true, force });
-    fresh.replaceChildren(freshness(res));
+    fresh.replaceChildren(statusBar(res, true));
     if (!res.data) { put(body, errorState(res, () => load(true))); return poll(null, 0); }
     const m = res.data;
     document.title = `${tName(m.home)} ${pairText(m.homeScore, m.awayScore)} ${tName(m.away)} — ${L("لحظة", "Lahza")}`;
     const c = COMP_BY_NAME[(m.competition || "").toLowerCase()];
     const board = h("section", { class: "scoreboard" + (m.status === "live" ? " is-live" : "") },
-      h("div", { class: "sb-comp" }, logo(m.competitionLogo, "lg sm"), c ? h("a", { href: url({ comp: c[0] }) }, compName(c[0])) : compName(m.competition),
+      h("div", { class: "sb-comp" }, logo(m.competitionLogo, 18), c ? h("a", { href: url({ comp: c[0] }) }, compName(c[0])) : compName(m.competition),
         m.time ? h("span", { class: "num" }, " · ", longDate(m.time), " · ", time(m.time)) : null),
       h("div", { class: "sb-main" },
-        h("div", { class: "sb-team" }, logo(m.homeLogo, "lg xl"), h("b", {}, tName(m.home))),
+        h("div", { class: "sb-team" }, logo(m.homeLogo, 44), h("b", {}, tName(m.home))),
         h("div", { class: "sb-score" },
           m.status === "upcoming" ? h("div", { class: "num big" }, m.time ? time(m.time) : "—")
-            : h("div", { class: "num big sb-pair", "aria-label": `${tName(m.home)} ${score(m.homeScore)}، ${tName(m.away)} ${score(m.awayScore)}` }, pair(m.homeScore, m.awayScore)),
-          statusCell(m),
-          m.htHome !== null && m.htAway !== null && m.status !== "upcoming" ? h("div", { class: "sb-ht num" }, L("الشوط الأول: ", "Half-time: "), h("span", { class: "sb-pair" }, pair(m.htHome, m.htAway))) : null),
-        h("div", { class: "sb-team" }, logo(m.awayLogo, "lg xl"), h("b", {}, tName(m.away)))));
+            : h("div", { class: "num big sb-pair" }, pair(m.homeScore, m.awayScore)),
+          statusPill(m),
+          m.htHome !== null && m.htAway !== null && m.status !== "upcoming" ? h("div", { class: "sb-ht num" }, L("الشوط الأول: ", "HT: "), h("span", { class: "sb-pair" }, pair(m.htHome, m.htAway))) : null),
+        h("div", { class: "sb-team" }, logo(m.awayLogo, 44), h("b", {}, tName(m.away)))));
 
     const inc = [...m.incidents].sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
     const timeline = inc.length ? h("section", { class: "incidents" }, h("div", { class: "section-head" }, h("h2", {}, L("مجريات المباراة", "Match events"))),
@@ -510,14 +764,17 @@ async function viewMatch(slug) {
         h("span", { class: "min num" }, x.time != null ? `${x.time}'` : ""), h("span", { class: "ic", "aria-hidden": "true" }, ic),
         h("span", {}, h("b", {}, label), x.player ? " — " + x.player : "", " ", h("span", { class: "sub" }, "(", tName(x.side === "away" ? m.away : m.home), ")"),
           x.is_goal && x.home_score != null ? h("span", { class: "num gscore sb-pair" }, pair(x.home_score, x.away_score, "-")) : null)); })))
-      : h("p", { class: "note" }, m.status === "upcoming" ? L("لم تبدأ المباراة بعد.", "The match has not started yet.") : L("لا تفاصيل أحداث متاحة لهذه المباراة من المزوّد.", "The provider has no event details for this match."));
+      : h("p", { class: "note" }, m.status === "upcoming" ? L("لم تبدأ المباراة بعد.", "The match has not started yet.") : L("لا تفاصيل أحداث متاحة لهذه المباراة.", "No event details available."));
 
     const statRows = m.stats.filter((s) => s && (s.home !== undefined || s.away !== undefined));
-    const stats = statRows.length ? h("section", {}, h("div", { class: "section-head" }, h("h2", {}, L("إحصاءات", "Statistics"))),
-      h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, statRows.map((s) => h("tr", {}, h("td", { class: "num" }, s.home ?? "–"), h("th", { style: "text-align:center" }, s.name || s.type || s.label || ""), h("td", { class: "num", style: "text-align:end" }, s.away ?? "–"))))))) : null;
+    const stats = statRows.length
+      ? h("section", { style: "border:1px solid rgba(128,128,128,.18);border-radius:12px;padding:14px;margin-top:16px" },
+          h("h2", { style: "font-size:15px;margin:0 0 12px" }, L("إحصاءات المباراة", "Match Statistics")),
+          statRows.map(statBarRow))
+      : null;
 
     put(body, board, timeline, stats,
-      m.url ? h("p", { class: "note" }, h("a", { href: m.url, target: "_blank", rel: "noopener" }, L("صفحة المباراة لدى مزوّد البيانات ↗", "Match page at the data provider ↗"))) : null);
+      m.url ? h("p", { class: "note" }, h("a", { href: m.url, target: "_blank", rel: "noopener" }, L("صفحة المباراة لدى مزوّد البيانات ↗", "Match page at provider ↗"))) : null);
     if (!newsShown) { newsShown = true; body.after(await relatedNews([...teamAliases(m.home), ...teamAliases(m.away)])); }
     const soon = m.status === "upcoming" && m.time && new Date(m.time) - Date.now() < 20 * 60e3;
     poll(load, m.status === "live" ? 30e3 : soon ? 60e3 : 0);
@@ -540,21 +797,21 @@ function teamFavBtn(name) {
 
 async function viewTeam(slug) {
   const fresh = h("div", {});
-  const body = h("div", {}, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li"), h("li")));
+  const body = h("div", {}, matchSkeleton(2));
   root.replaceChildren(header(), fresh, body, attribution());
   const res = await sports.team({ sport: SPORT, slug });
-  fresh.replaceChildren(freshness(res));
+  fresh.replaceChildren(statusBar(res, false));
   if (!res.data) return put(body, errorState(res, () => location.reload()));
   const { team, matches } = res.data;
   document.title = tName(team.name) + L(" — لحظة", " — Lahza");
   const live = matches.filter((m) => m.status === "live");
   const past = matches.filter((m) => m.status === "finished").sort((a, b) => b.time.localeCompare(a.time)).slice(0, 10);
   const next = matches.filter((m) => m.status === "upcoming").sort((a, b) => a.time.localeCompare(b.time)).slice(0, 6);
-  const dated = (m) => h("div", { class: "dated" }, h("span", { class: "d num" }, shortDate(m.time)), matchRow(m));
-  put(body, 
-    h("section", { class: "sp-profile" }, logo(team.logo, "lg xl"), h("div", {}, h("h2", {}, tName(team.name)), teamFavBtn(team.name), EN || !teamAr(team.name) ? null : h("div", { class: "sub", dir: "ltr" }, team.name),
+  const dated = (m) => h("div", {}, h("div", { class: "num", style: "font-size:11px;opacity:.65;padding:6px 12px 0" }, shortDate(m.time)), matchRow365(m));
+  put(body,
+    h("section", { class: "sp-profile" }, logo(team.logo, 48), h("div", {}, h("h2", {}, tName(team.name)), teamFavBtn(team.name), EN || !teamAr(team.name) ? null : h("div", { class: "sub", dir: "ltr" }, team.name),
       past.length ? h("div", { class: "forms", "aria-label": L("آخر 5 نتائج", "Last 5 results") }, L("آخر النتائج: ", "Form: "), form(matches, team.name)) : null)),
-    live.length ? h("section", { class: "mgroup" }, h("h3", {}, L("مباشر الآن", "Live now")), live.map(matchRow)) : null,
+    live.length ? h("section", { class: "mgroup" }, h("h3", {}, L("مباشر الآن", "Live now")), live.map(matchRow365)) : null,
     h("section", { class: "mgroup" }, h("h3", {}, L("المباريات القادمة", "Upcoming fixtures")), next.length ? next.map(dated) : h("p", { class: "note" }, L("لا مباريات قادمة منشورة.", "No upcoming fixtures published."))),
     h("section", { class: "mgroup" }, h("h3", {}, L("آخر النتائج", "Recent results")), past.length ? past.map(dated) : h("p", { class: "note" }, L("لا نتائج سابقة.", "No previous results."))));
   if (live.length) poll(() => location.reload(), 60e3);
@@ -563,32 +820,32 @@ async function viewTeam(slug) {
 
 async function viewPlayer(slug) {
   const fresh = h("div", {});
-  const body = h("div", {}, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li")));
+  const body = h("div", {}, matchSkeleton(1));
   root.replaceChildren(header(), fresh, body, attribution());
   const res = await sports.player({ sport: SPORT, slug });
-  fresh.replaceChildren(freshness(res));
+  fresh.replaceChildren(statusBar(res, false));
   if (!res.data) return put(body, errorState(res, () => location.reload()));
   const { player, stats = {} } = res.data;
   document.title = player.name + L(" — لحظة", " — Lahza");
   const F = [["matches", L("مباريات", "Apps")], ["goals", L("أهداف", "Goals")], ["assists", L("صناعة", "Assists")], ["minutes", L("دقائق", "Minutes")],
     ["shots", L("تسديدات", "Shots")], ["shots_on_target", L("على المرمى", "On target")], ["key_passes", L("تمريرات مفتاحية", "Key passes")], ["dribbles", L("مراوغات", "Dribbles")],
     ["passes_accuracy", L("دقة التمرير %", "Pass accuracy %")], ["tackles", L("افتكاك", "Tackles")], ["yellow_cards", L("صفراء", "Yellow")], ["red_cards", L("حمراء", "Red")]];
-  put(body, 
-    h("section", { class: "sp-profile" }, logo(player.logo, "lg xl"), h("div", {}, h("h2", { dir: "auto" }, player.name),
-      stats.team ? h("div", { class: "sub" }, logo(stats.team_logo, "lg sm"), tName(stats.team)) : null)),
-    stats.competition ? h("p", { class: "note" }, L("الإحصاءات المتاحة من المزوّد في: ", "Statistics available from the provider for: "), h("b", {}, compName(stats.competition))) : null,
+  put(body,
+    h("section", { class: "sp-profile" }, logo(player.logo, 48), h("div", {}, h("h2", { dir: "auto" }, player.name),
+      stats.team ? h("div", { class: "sub" }, logo(stats.team_logo, 18), tName(stats.team)) : null)),
+    stats.competition ? h("p", { class: "note" }, L("الإحصاءات المتاحة في: ", "Statistics available for: "), h("b", {}, compName(stats.competition))) : null,
     h("div", { class: "stats" }, F.filter(([k]) => stats[k] !== undefined && stats[k] !== null).map(([k, t]) => h("div", { class: "stat" }, h("div", { class: "v num" }, stats[k]), h("div", { class: "k" }, t)))));
   body.after(await relatedNews([player.name, player.name.split(" ").slice(-1)[0]].filter((s) => s && s.length >= 4), L("أخبار ", "News: ") + player.name));
 }
 
 async function viewSearch(q) {
   const fresh = h("div", {});
-  const body = h("div", {}, h("ul", { class: "skeleton", "aria-hidden": "true" }, h("li")));
+  const body = h("div", {}, matchSkeleton(1));
   root.replaceChildren(header(L("نتائج البحث", "Search results")), fresh, body, attribution());
   const res = await sports.search({ sport: SPORT, q });
-  fresh.replaceChildren(freshness(res));
+  fresh.replaceChildren(statusBar(res, false));
   if (!res.data) return put(body, errorState(res, () => location.reload()));
-  const grp = (title, items, link, name = tName) => items?.length ? h("section", { class: "mgroup" }, h("h3", {}, title), items.map((x) => h("a", { class: "mrow simple", href: link(x) }, logo(x.logo), h("span", {}, name(x.name))))) : null;
+  const grp = (title, items, link, name = tName) => items?.length ? h("section", { class: "mgroup" }, h("h3", {}, title), items.map((x) => h("a", { class: "mrow simple", href: link(x) }, logo(x.logo, 20), h("span", {}, name(x.name))))) : null;
   const known = COMPETITIONS.filter((c) => [c[1], c[2], c[3]].some((n) => n.toLowerCase().includes(q.toLowerCase())));
   const out = [
     known.length ? h("section", { class: "mgroup" }, h("h3", {}, L("بطولات نغطيها", "Competitions we cover")), known.map((c) => h("a", { class: "mrow simple", href: url({ comp: c[0] }) }, h("span", {}, EN ? c[3] : c[2])))) : null,
@@ -614,3 +871,4 @@ try {
 }
 mount(root, adSlot("sports"));
 chrome.refreshTicker().catch(() => {});
+
