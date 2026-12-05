@@ -579,7 +579,7 @@ async function sportsNewsSplit() {
 
     const drawNews = () => {
       seg.replaceChildren(
-        [["all", L("الكل", "All")], ["arab", L("عربية", "Arab")], ["intl", L("عالمية", "World")]].map(([k, t]) =>
+        ...[["all", L("الكل", "All")], ["arab", L("عربية", "Arab")], ["intl", L("عالمية", "World")]].map(([k, t]) =>
           h("button", { type: "button", style: "font-size:11.5px;padding:3px 8px", "aria-pressed": String(tab === k), onclick: () => { tab = k; drawNews(); } }, t)));
       const list = tab === "arab" ? arab : tab === "intl" ? intl : all;
       feed.replaceChildren(
