@@ -551,9 +551,10 @@ async function viewDay() {
     poll(load, day !== today() ? 0 : live ? 30e3 : 300e3);
   }
 
-  const [, miniEl, newsEl] = await Promise.all([load(), quickStandingsWidget(), sportsNewsSplit()]);
-  if (miniEl) standingsBox.replaceChildren(miniEl);
-  newsBox.replaceChildren(newsEl);
+  // each block appears as soon as its own data arrives (a slow table no longer holds back the news)
+  await Promise.all([load(),
+    quickStandingsWidget().then((el) => { if (el) standingsBox.replaceChildren(el); }).catch(() => {}),
+    sportsNewsSplit().then((el) => newsBox.replaceChildren(el))]);
 }
 
 const ARAB = new Set(["JO", "PS", "SA", "AE", "QA", "KW", "BH", "OM", "YE", "IQ", "SY", "LB", "EG", "SD", "LY", "TN", "DZ", "MA", "MR", "SO", "DJ", "KM"]);
