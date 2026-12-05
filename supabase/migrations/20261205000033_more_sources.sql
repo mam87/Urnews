@@ -21,3 +21,7 @@ on conflict do nothing;
 -- one newsroom = one independent source when counting how widely a story is covered
 update public.news_sources set publisher = 'walla'  where slug = 'walla-flash'  and publisher is null;
 update public.news_sources set publisher = 'maariv' where slug = 'maariv-flash' and publisher is null;
+
+-- checked after the first run (2026-12-05): these two cannot be fetched politely
+update public.news_sources set enabled = false, notes = 'Disabled 2026-12-05: robots.txt disallows fetching this feed' where slug = 'timesofisrael';
+update public.news_sources set enabled = false, notes = 'Disabled 2026-12-05: the site redirects the server endlessly (bot check); RSS also malformed' where slug = 'youm7-sports';
