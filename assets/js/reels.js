@@ -27,6 +27,7 @@ let kind = ["news", "sports", "liked"].includes(P.get("kind")) ? P.get("kind") :
 let langChoice = ["ar", "en", "all"].includes(P.get("l")) ? P.get("l") : ["ar", "en", "all"].includes(local.get("lahza-reels-lang")) ? local.get("lahza-reels-lang") : null;
 const lang = () => langChoice || (EN || kind === "sports" || kind === "liked" ? "all" : "ar");
 let channels = new Map();
+let channelsReady = Promise.resolve();
 let items = [];
 let done = false, loading = false;
 let soundOn = session.get("reels-sound") === "1"; // becomes true after the reader unmutes once (a user gesture)
@@ -86,8 +87,8 @@ root.replaceChildren(top, feed, arrows);
 drawTabs();
 
 // ---------- player (official embed, controlled with the documented postMessage commands) ----------
-function embedSrc(id) {
-  const q = new URLSearchParams({ autoplay: "1", mute: soundOn ? "0" : "1", playsinline: "1", loop: "1", playlist: id, rel: "0", controls: "0",
+function embedSrc(id, autoplay = true) {
+  const q = new URLSearchParams({ autoplay: autoplay ? "1" : "0", mute: soundOn ? "0" : "1", playsinline: "1", loop: "1", playlist: id, rel: "0", controls: "0",
     modestbranding: "1", enablejsapi: "1", origin: location.origin, hl: EN ? "en" : "ar" });
   if (captionsOn) { q.set("cc_load_policy", "1"); q.set("cc_lang_pref", EN ? "en" : "ar"); }
   return `${YT_ORIGIN}/embed/${id}?${q}`;
@@ -96,34 +97,54 @@ const frameOf = (card) => card?.querySelector("iframe");
 const post = (card, msg) => frameOf(card)?.contentWindow?.postMessage(JSON.stringify(msg), "*");
 const cmd = (card, func) => post(card, { event: "command", func, args: [] });
 
+// Speed (2026-12): the next video's player is loaded in the background (paused) while the current one plays, and the
+// previous one is kept, so swiping starts the next video at once instead of loading YouTube's player from scratch.
+// At most three players exist at a time (previous, current, next); the rest are freed.
+function mount(card, autoplay) {
+  if (frameOf(card)) return frameOf(card);
+  const v = card._v;
+  const f = h("iframe", { src: embedSrc(v.video_id, autoplay), title: v.title, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true,
+    referrerpolicy: "strict-origin-when-cross-origin", loading: "eager", tabindex: "-1" });
+  // ask the player to report its state and time (documented "listening" handshake of the IFrame API)
+  let tries = 0;
+  const hello = () => { if (!f.isConnected || card._heard || tries++ > 10) return; f.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: v.video_id, channel: "widget" }), "*"); setTimeout(hello, 400); };
+  f.addEventListener("load", () => { f.classList.add("ready"); card._ready = true; hello(); if (card === active && !autoplay) kick(card); });
+  card.querySelector(".rstage").append(f);
+  card._heard = false; card._ready = false;
+  return f;
+}
+// start a pre-loaded (paused) player; repeat a few times because commands sent before the player is ready are dropped
+function kick(card, n = 0) {
+  if (card !== active || card._played || card.dataset.state !== "playing" || n > 14) return;
+  if (card._ready) { cmd(card, soundOn ? "unMute" : "mute"); cmd(card, "playVideo"); }
+  setTimeout(() => kick(card, n + 1), 300);
+}
+function neighbours(card) {
+  const cards = [...feed.querySelectorAll(".reel")], i = cards.indexOf(card);
+  return { prev: cards[i - 1], next: cards[i + 1], cards };
+}
 function play(card) {
   if (active && active !== card) stop(active);
   active = card;
-  const v = card._v;
-  const stage = card.querySelector(".rstage");
-  if (!frameOf(card)) {
-    const f = h("iframe", { src: embedSrc(v.video_id), title: v.title, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true,
-      referrerpolicy: "strict-origin-when-cross-origin", loading: "eager", tabindex: "-1" });
-    // ask the player to report its state and time (documented "listening" handshake of the IFrame API)
-    let tries = 0;
-    const hello = () => { if (!f.isConnected || card._heard || tries++ > 10) return; f.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: v.video_id, channel: "widget" }), "*"); setTimeout(hello, 400); };
-    f.addEventListener("load", hello);
-    stage.append(f);
-    card._heard = false;
-    // If the player never reports that it is playing (autoplay refused by the browser), let taps reach YouTube's own
-    // play button instead of our gesture layer.
-    clearTimeout(card._guard);
-    card._guard = setTimeout(() => { if (card === active && card._heard && !card._played) { card.classList.add("needs-tap"); } }, 4000);
-  }
-  card.classList.remove("needs-tap");
   card.dataset.state = "playing";
+  if (!frameOf(card)) mount(card, true);
+  else { card._played = false; kick(card); }
+  // If the player never reports that it is playing (autoplay refused by the browser), let taps reach YouTube's own
+  // play button instead of our gesture layer.
+  clearTimeout(card._guard);
+  card._guard = setTimeout(() => { if (card === active && card._heard && !card._played) { card.classList.add("needs-tap"); } }, 4000);
+  card.classList.remove("needs-tap");
   setBar(card, 0);
   syncButtons(card);
+  // warm up the next video, free the far ones
+  const { prev, next, cards } = neighbours(card);
+  if (next?._v) setTimeout(() => { if (active === card) mount(next, false); }, 600);
+  for (const c of cards) if (c !== card && c !== prev && c !== next && frameOf(c)) { frameOf(c).remove(); c._ready = false; c._heard = false; }
 }
 function stop(card) {
   clearTimeout(card._guard);
-  frameOf(card)?.remove(); // frees the player: only one stream at a time (saves data)
-  card.dataset.state = "idle"; card._played = false; card._heard = false;
+  if (frameOf(card)) { cmd(card, "pauseVideo"); post(card, { event: "command", func: "seekTo", args: [0, true] }); }
+  card.dataset.state = "idle"; card._played = false;
   card.classList.remove("needs-tap");
   syncButtons(card);
   if (active === card) active = null;
@@ -147,7 +168,8 @@ function toggleSound(card) {
 }
 function toggleCaptions(card) {
   captionsOn = !captionsOn;
-  frameOf(card)?.remove(); // captions are a player parameter: reload this video with them on/off
+  // captions are a player parameter: reload this video (and drop pre-loaded neighbours) with them on/off
+  feed.querySelectorAll(".reel").forEach((c) => { frameOf(c)?.remove(); c._ready = false; c._heard = false; });
   play(card);
   document.querySelectorAll(".reel").forEach(syncButtons);
   flash(captionsOn ? L("الترجمة المصاحبة: تعمل إن وفّرها الناشر", "Captions on (when the publisher provides them)") : L("الترجمة المصاحبة: متوقفة", "Captions off"));
@@ -293,7 +315,8 @@ async function more() {
   loading = true;
   feed.querySelector(".reels-more")?.remove();
   try {
-    const rows = (await fetchPage()).filter((v) => !items.some((x) => x.video_id === v.video_id));
+    const [page] = await Promise.all([fetchPage(), channelsReady]);
+    const rows = page.filter((v) => !items.some((x) => x.video_id === v.video_id));
     if (rows.length < PAGE) done = true;
     items.push(...rows);
     rows.forEach((v) => { const c = reel(v); feed.append(c); io.observe(c); });
@@ -364,7 +387,8 @@ document.addEventListener("visibilitychange", () => {
 
 async function boot() {
   if (!configured) { feed.append(h("div", { class: "reels-state" }, L("الموقع غير مهيأ.", "Site not configured."))); return; }
-  try { await loadChannels(); } catch { feed.append(h("div", { class: "reels-state" }, h("h3", {}, L("تعذّر الاتصال بالخادم", "Could not reach the server")))); return; }
+  // channel names load in parallel with the first page of videos (one round-trip instead of two)
+  channelsReady = loadChannels().catch(() => {});
   // shared link: show that video first
   const first = P.get("v");
   if (first && ID_RE.test(first)) {

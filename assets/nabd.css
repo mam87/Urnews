@@ -1,0 +1,150 @@
+/* =====================================================================
+   v7 (2026-12) — Nabd-style reading layout («مثل نبض»): light by default,
+   one clean list of headlines with the outlet's badge, name and time,
+   a small picture on the side, red section tabs that scroll sideways,
+   and a short, uncluttered home page on phones.
+   Loaded last on every page; remove the <link> to go back to v6.
+   ===================================================================== */
+:root {
+  --nb-red: #e4202e; --nb-red-ink: #c4121f; --nb-red-soft: rgb(228 32 46 / .09);
+  --pulse: var(--nb-red); --pulse-ink: var(--nb-red-ink); --pulse-soft: var(--nb-red-soft);
+  --accent: var(--nb-red); --accent-ink: var(--nb-red-ink); --breaking: var(--nb-red);
+  --bg: #f1f2f4; --bg-2: #ffffff; --card: #ffffff; --surface-2: #f1f2f4;
+  --ink: #15171a; --ink-2: #3d434b; --ink-3: #6b7280;
+  --rule: #e7e8eb; --chip: #f1f2f4;
+  --f-head: "IBM Plex Sans Arabic", "Noto Kufi Arabic", system-ui, sans-serif;
+}
+:root[data-theme="dark"] { --bg: #0d0f13; --bg-2: #171a20; --card: #171a20; --surface-2: #1f232b; --rule: #262a33; --chip: #1f232b; --nb-red: #ff4652; --nb-red-ink: #ff6f79; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --bg: #0d0f13; --bg-2: #171a20; --card: #171a20; --surface-2: #1f232b; --rule: #262a33; --chip: #1f232b; --nb-red: #ff4652; --nb-red-ink: #ff6f79; } }
+
+/* ---- header: white bar, red wordmark ---- */
+.masthead, :root[data-theme="dark"] .masthead { background: var(--bg-2); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; }
+.masthead .wrap.bar { min-height: 54px; }
+.brand, .brand:hover { color: var(--nb-red); font-weight: 800; font-size: 1.6rem; }
+.brand .mark, :root[data-theme="dark"] .brand .mark { background: var(--nb-red); }
+.masthead .icon-btn { border: 0; background: transparent; width: 38px; height: 38px; }
+.masthead .icon-btn:hover { background: var(--surface-2); }
+@media (max-width: 899px) { .masthead .live-pill { display: none; } .brand small { display: none; } }
+
+/* ---- breaking ticker: slim red band ---- */
+.ticker, :root[data-theme="dark"] .ticker { background: var(--nb-red); color: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ticker { background: var(--nb-red); } }
+.ticker .wrap { min-height: 36px; }
+.ticker-label { background: #fff; color: var(--nb-red); }
+.ticker-move a, .ticker-move a:hover, .ticker-empty { color: #fff; }
+.ticker-move .sep { background: rgb(255 255 255 / .6); }
+
+/* ---- section tabs (one sideways-scrolling row, red underline on the open one) ---- */
+.catnav { position: sticky; top: 54px; z-index: 19; background: var(--bg-2); box-shadow: 0 1px 0 var(--rule); }
+.catnav .nav-cats, :root[data-theme="dark"] .catnav .nav-cats { background: var(--bg-2); border-bottom: 0; display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; padding-block: 0; }
+.catnav .nav-cats::-webkit-scrollbar { display: none; }
+.catnav .nav-cats a { flex: none; border-radius: 0; padding: 11px 12px 10px; color: var(--ink-3); font-weight: 600; font-size: .92rem; background: none; position: relative; white-space: nowrap; }
+.catnav .nav-cats a .dot { display: none; }
+.catnav .nav-cats a:hover { background: none; color: var(--ink); }
+.catnav .nav-cats a[aria-current="page"] { background: none; color: var(--nb-red); font-weight: 700; }
+.catnav .nav-cats a[aria-current="page"]::after { content: ""; position: absolute; inset-inline: 10px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--nb-red); }
+.catnav .nav-cats a.cat-breaking { color: var(--nb-red); }
+@media (max-width: 899px) {
+  .catnav .nav-pages { display: none !important; }   /* pages live in the bottom bar and its «More» sheet */
+  .catnav .nav-cats { padding-inline: 6px; }
+}
+@media (min-width: 900px) { .catnav { position: static; } }
+
+/* ---- page body ---- */
+main.wrap { padding-top: 12px; }
+@media (max-width: 899px) { main.wrap { padding-inline: 10px; } }
+.section-head { border-bottom: 0; padding: 6px 4px 8px; margin: 4px 0 0; flex-wrap: wrap; gap: 8px; }
+.section-head h2 { font-size: 1.08rem; }
+.section-head h2::before { background: var(--nb-red); height: 18px; }
+.section-head .tools { gap: 6px; }
+.section-head .tools .btn { min-height: 32px; padding: 0 12px; font-size: .8rem; }
+.section-head .tools .btn svg { width: 15px; height: 15px; }
+.seg { background: var(--surface-2); border: 0; border-radius: 999px; padding: 3px; }
+.seg button { border-radius: 999px; font-size: .8rem; padding: 4px 12px; }
+.seg button[aria-pressed="true"] { background: var(--nb-red); color: #fff; }
+
+/* phones: the home page is the top story, «most covered», then one list (no long stacks of section boxes) */
+@media (max-width: 899px) {
+  .home-trends, .home-features, .home-sections { display: none !important; }
+  aside .panel:has(.src-status) { display: none; }
+}
+
+/* ---- the headline list ---- */
+ul.feed { background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+ul.feed:empty { display: none; }
+.feed .card, .feed .card.has-img {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 12px; align-items: start;
+  padding: 12px 14px; margin: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: transparent; box-shadow: none; }
+.feed .card.has-img { grid-template-columns: minmax(0, 1fr) 112px; }
+.feed .card:last-child { border-bottom: 0; }
+.feed .card:hover { background: var(--surface-2); box-shadow: none; }
+.feed .card::before { content: none !important; }
+.feed .card > .time { display: none; }
+.feed .card > div:not(.time) { grid-column: 1; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.feed .card > .img, .feed .card > .card-illus { grid-column: 2; grid-row: 1; display: block; width: 112px; height: 80px; border-radius: 8px; }
+.feed .card > .img { object-fit: cover; box-shadow: none; }
+.feed .card .card-illus .illus-tag { font-size: .55rem; padding: 0 5px; bottom: 4px; inset-inline-start: 4px; opacity: .9; }
+.feed .card h3 { order: 1; margin: 0; font-size: 1rem; line-height: 1.6; font-weight: 700;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.feed .card h3 a { background: none; padding: 0; }
+.feed .card h3 a:hover { text-decoration: none; color: var(--nb-red-ink); }
+.feed .card p { display: none; }
+/* label row: only «breaking» stays (section, country and verification labels are on the story page) */
+.feed .card .meta-row:not(.src-row) { order: 0; margin: 0; }
+.feed .card .meta-row:not(.src-row) > :not(.breaking) { display: none; }
+.feed .card .meta-row:not(.src-row):not(:has(.breaking)) { display: none; }
+.feed .card.breaking h3 a { color: var(--nb-red-ink); }
+
+/* outlet line: badge · name · time */
+.src-row { order: 2; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; margin: 0; font-size: .78rem; color: var(--ink-3); }
+.src-badge { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: hsl(var(--hue, 0) 55% 42%); color: #fff; font-size: .7rem; font-weight: 700; line-height: 1; }
+.src-row .src { color: var(--ink-2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.src-row .ago { flex: none; white-space: nowrap; }
+.src-row .ago::before { content: "·"; margin-inline-end: 6px; }
+.src-row .more-src { flex: none; font-size: .72rem; color: var(--ink-3); background: var(--surface-2); border-radius: 999px; padding: 0 7px; }
+:root[data-noimg="1"] .feed .card.has-img { grid-template-columns: minmax(0, 1fr); }
+
+/* ---- top story: one big picture with the headline on it ---- */
+.lead { border-top: 0; padding-top: 0; margin-bottom: 14px; gap: 10px; }
+.lead-main { background: var(--card); border-radius: 14px; overflow: hidden; padding: 0 !important; border: 0 !important; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.lead-main .lead-body { padding: 10px 14px 12px; }
+.lead-main .lead-body p { display: none; }
+.lead-main .lead-body .meta-row .chip { display: none; }
+.lead-side { background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.lead-side article { padding: 12px 14px; border-bottom: 1px solid var(--rule); grid-template-columns: minmax(0, 1fr) 112px; gap: 12px; }
+.lead-side article > a.side-media { grid-column: 2; grid-row: 1; }
+.lead-side article > div { grid-column: 1; grid-row: 1; }
+.lead-side .thumb, .lead-side .side-media img, .lead-side .side-media .cat-art { width: 112px; height: 80px; border-radius: 8px; object-fit: cover; }
+.lead-side h3 { font-size: 1rem; margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lead-side .meta-row .chip { display: none; }
+.lead-side .meta-row { font-size: .78rem; }
+
+/* ---- «most covered now» as a tidy numbered card ---- */
+.trending { background: var(--card); border: 0; border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.trending .rank { color: var(--nb-red); }
+
+/* ---- side panels ---- */
+aside .panel, .panel { border: 0; border-radius: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.chip.breaking { background: var(--nb-red); color: #fff; }
+
+/* ---- bottom bar ---- */
+@media (max-width: 899px) {
+  .bottombar { background: var(--bg-2); border-top: 1px solid var(--rule); }
+  .bottombar [aria-current="page"] { color: var(--nb-red); }
+  .bottombar [aria-current="page"]::before { background: var(--nb-red); }
+}
+.btn-primary { background: var(--nb-red); border-color: var(--nb-red); color: #fff; }
+
+/* ---- sports page lists use the same headline rows ---- */
+.sp-col .feed, section .feed { box-shadow: none; }
+
+/* ---- Reels: show the cover picture (with a spinner) until YouTube's player is ready ---- */
+.rstage iframe { opacity: 0; transition: opacity .2s ease; }
+.rstage iframe.ready { opacity: 1; }
+.reel[data-state="playing"] .rstage:not(:has(iframe.ready))::after {
+  content: ""; position: absolute; z-index: 2; inset: 0; margin: auto; width: 44px; height: 44px; border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / .3); border-top-color: #fff; animation: nb-spin .8s linear infinite; }
+@keyframes nb-spin { to { transform: rotate(360deg); } }
+.rstage .rposter { filter: brightness(.85); }
+.rtab[aria-pressed="true"]::after { background: var(--nb-red); }

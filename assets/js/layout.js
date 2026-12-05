@@ -69,7 +69,7 @@ function settingsDialog() {
     h("div", { class: "opt" }, sw(L("إخفاء الصور (يوفر استهلاك الإنترنت)", "Hide images (saves data)"), p.noimg, (v) => setPrefs({ noimg: v }))),
     h("div", { class: "opt" }, sw(L("إيقاف حركة شريط العاجل", "Stop the breaking-news ticker animation"), p.motion === "reduce", (v) => setPrefs({ motion: v ? "reduce" : "auto" }))),
     h("div", { class: "toolbar", style: "justify-content:space-between;margin:14px 0 0" },
-      h("button", { class: "btn", type: "button", onclick: () => { setPrefs({ theme: "auto", fs: "1", noimg: false, motion: "auto", density: "comfy" }); d.close(); } }, L("استعادة الافتراضي", "Reset")),
+      h("button", { class: "btn", type: "button", onclick: () => { setPrefs({ theme: "light", fs: "1", noimg: false, motion: "auto", density: "comfy" }); d.close(); } }, L("استعادة الافتراضي", "Reset")),
       h("button", { class: "btn btn-primary", type: "button", onclick: () => d.close() }, L("تم", "Done"))));
   d.addEventListener("close", () => d.remove());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
@@ -139,7 +139,10 @@ export function renderChrome({ active = "home" } = {}) {
   const nav = h("nav", { class: "catnav", "aria-label": L("الأقسام", "Sections") },
     h("div", { class: "wrap nav-pages" }, PAGES.map(([href, key, label, icon, cls]) =>
       h("a", { href, class: cls || null, "aria-current": isCur(key) ? "page" : null }, icon(), label))),
-    h("div", { class: "wrap nav-cats" }, CATEGORIES.map(catLink)));
+    h("div", { class: "wrap nav-cats" },
+      h("a", { href: "index.html", class: "cat-home", "aria-current": isCur("home") ? "page" : null }, L("الرئيسية", "Top stories")),
+      h("a", { href: "breaking.html", class: "cat-breaking", "aria-current": active === "breaking" ? "page" : null }, L("عاجل", "Breaking")),
+      CATEGORIES.map(catLink)));
 
   const footer = h("footer", { class: "site" },
     h("div", { class: "wrap" },

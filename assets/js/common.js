@@ -139,7 +139,7 @@ const store = {
 export { store };
 /* ---------- reader preferences (stored only in this browser) ---------- */
 export const FONT_STEPS = [["0.9", "صغير"], ["1", "عادي"], ["1.12", "كبير"], ["1.25", "كبير جداً"], ["1.4", "ضخم"]];
-const DEFAULT_PREFS = { theme: "auto", fs: "1", noimg: false, motion: "auto", density: "comfy" };
+const DEFAULT_PREFS = { theme: "light", fs: "1", noimg: false, motion: "auto", density: "comfy" };
 export function getPrefs() {
   let p = {};
   try { p = JSON.parse(store.get("nabd-prefs") || "{}") || {}; } catch { p = {}; }

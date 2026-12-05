@@ -71,9 +71,9 @@ const loadMoreBtn = h("button", { class: "btn", type: "button", onclick: () => l
 const loadMore_ = h("div", { class: "load-more", hidden: true }, loadMoreBtn);
 const leadSlot = h("div");
 const trendingSlot = h("div");  // most-covered stories, right under the lead
-const sectionsSlot = h("div");
-const trendSlot = h("div");     // strip of search trends above the lead story
-const featureSlot = h("div");   // science · nature · opinion
+const sectionsSlot = h("div", { class: "home-sections" });
+const trendSlot = h("div", { class: "home-trends" });     // strip of search trends above the lead story
+const featureSlot = h("div", { class: "home-features" });   // science · nature · opinion
 const trendPanelList = h("ol", { class: "mini-list tr-mini" });
 const trendPanel = h("section", { class: "panel", hidden: true });
 const breakingPanel = h("ul", { class: "mini-list" });

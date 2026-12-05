@@ -5,6 +5,13 @@ import { illusAttrs } from "./illus.js";
 
 const placeChip = (a) => (isCountry(a.countries?.[0]) ? h("a", { class: "chip place-chip", href: `index.html?country=${a.countries[0]}` }, flag(a.countries[0]), " ", countryName(a.countries[0])) : null);
 
+/** Small round badge with the outlet's initial, in a colour fixed per outlet (Nabd-style source line). */
+export function srcBadge(name) {
+  const n = (name || "").replace(/^(ال)/, "").trim();
+  let x = 0; for (const ch of name || "") x = (x * 31 + ch.codePointAt(0)) >>> 0;
+  return h("span", { class: "src-badge", style: `--hue:${x % 360}`, "aria-hidden": "true" }, n.charAt(0) || "•");
+}
+
 export function articleLink(a) { return `article.html?id=${a.id}`; }
 
 /** Picture that fades in once decoded; on error it is replaced by the category art (never a stand-in photo). */
@@ -41,8 +48,10 @@ export function card(a, src, { clusterSize = 1, isNew = false } = {}) {
       h("h3", { dir: titleDir(a) }, h("a", { href: articleLink(a) }, titleOf(a))),
       // English edition: the excerpt is shown only when it is in English (the original, not our Arabic translation).
       summaryOf(a) ? h("p", { dir: titleDir(a) }, summaryOf(a)) : null,
-      h("div", { class: "meta-row" },
+      h("div", { class: "meta-row src-row" },
+        srcBadge(srcName(src)),
         h("span", { class: "src" }, srcName(src) || L("مصدر", "Source")),
+        h("span", { class: "ago num" }, ago(a.published_at)),
         clusterSize > 1 ? h("span", { class: "more-src" }, EN ? `+ ${clusterSize - 1} more source${clusterSize > 2 ? "s" : ""}` : `+ ${clusterSize - 1} ${clusterSize - 1 === 1 ? "مصدر آخر" : clusterSize - 1 === 2 ? "مصدران آخران" : "مصادر أخرى"}`) : null)),
     allowImg ? (() => { const im = pic(a.image_url, { cls: "img", onFail: (el) => { li.classList.remove("has-img"); el.remove(); } });
       im.title = L("الصورة: ", "Image: ") + (srcName(src) || L("المصدر", "source")); return im; })() : null);
