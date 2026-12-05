@@ -148,3 +148,10 @@ aside .panel, .panel { border: 0; border-radius: 14px; box-shadow: 0 1px 2px rgb
 @keyframes nb-spin { to { transform: rotate(360deg); } }
 .rstage .rposter { filter: brightness(.85); }
 .rtab[aria-pressed="true"]::after { background: var(--nb-red); }
+
+/* ---- fixes ---- */
+.lead-side article > a.side-media { position: relative; display: block; width: 112px; height: 80px; border-radius: 8px; overflow: hidden; flex: none; }
+.lead-side article > a.side-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.lead-side article > a.side-media .illus-tag { font-size: .55rem; padding: 0 5px; top: auto; bottom: 4px; inset-inline-start: 4px; }
+.to-top, button.to-top { width: 42px !important; height: 42px !important; border-radius: 50% !important; background: var(--bg-2) !important; color: var(--nb-red) !important;
+  border: 1px solid var(--rule) !important; box-shadow: 0 4px 14px rgb(0 0 0 / .12) !important; }
