@@ -1,7 +1,7 @@
 // Edge Function: news-illustrations
 // Fills public.news_illustrations with free photos (Unsplash / Pexels when a key is set, plus Openverse, which needs
 // no key and returns openly licensed images with their licence) for a fixed list of topics
-// (migrations 32–33). Called hourly by pg_cron only when a topic is due; each call refreshes the 15 stalest topics.
+// (migrations 32–35). Called hourly by pg_cron only when a topic is due; each call refreshes the 15 stalest topics.
 // Photos are stored as hotlink URLs with photographer credit (and licence for Openverse), as the providers' terms
 // require, and are shown on the site only as labelled illustrative pictures. All free; no key needed for Openverse.
 import { createClient } from "@supabase/supabase-js";
@@ -94,12 +94,16 @@ Deno.serve(async (req) => {
 
   let refreshed = 0, photos = 0;
   const errors: string[] = [];
+  let openverseOn = true;   // Openverse rate-limits often; that must not stop the stock providers
   for (const t of topics || []) {
     const rows: Row[] = [];
     const errs: string[] = [];
     if (PEXELS) await pexels(t.topic, t.query).then((r) => rows.push(...r), (e) => errs.push(String(e.message || e)));
     if (UNSPLASH) await unsplash(t.topic, t.query).then((r) => rows.push(...r), (e) => errs.push(String(e.message || e)));
-    await openverse(t.topic, t.query).then((r) => rows.push(...r), (e) => errs.push(String(e.message || e)));
+    if (openverseOn) await openverse(t.topic, t.query).then((r) => rows.push(...r), (e) => {
+      const m = String(e.message || e); errs.push(m);
+      if (m.includes("429") || m.includes("403")) openverseOn = false;   // skip it for the rest of this run
+    });
     if (rows.length) {
       // replace the topic's set so photos removed by a provider disappear too
       await sb.from("news_illustrations").delete().eq("topic", t.topic);
@@ -110,7 +114,8 @@ Deno.serve(async (req) => {
     await sb.from("news_illustration_topics").update({ refreshed_at: rows.length ? new Date().toISOString() : null, has_stock: hasStock,
       last_error: errs.join("; ").slice(0, 300) || null }).eq("topic", t.topic);
     if (errs.length) errors.push(`${t.topic}: ${errs.join("; ")}`);
-    if (errs.some((x) => x.includes("429") || x.includes("403"))) break; // rate-limited: stop and try again next hour
+    // a stock provider rate-limited us: stop and try again next hour (an Openverse limit alone does not)
+    if (errs.some((x) => !x.startsWith("openverse") && (x.includes("429") || x.includes("403")))) break;
   }
   return json({ refreshed, photos, errors: errors.slice(0, 5) });
 });
