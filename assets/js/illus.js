@@ -9,14 +9,33 @@ const CC_TOPICS = new Set(["US", "GB", "FR", "DE", "RU", "UA", "CN", "JP", "KR",
   "IL", "YE", "MA", "DZ", "TN", "LY", "SD", "BR", "MX", "CA", "AU", "ES", "IT", "VE", "ID", "NG", "ZA", "KP", "AF", "PH"]);
 const PLACE_LED = new Set(["world", "politics", "arab", "palestine", "jordan", "security"]);
 
+// What happened matters more than where: a quake in Russia gets a quake picture, not Moscow's skyline.
+// Calm, non-graphic subjects only (no victims, no weapons). Order matters: snow before storm.
+const A = "[اأإآ]";
+const EVENT_TOPICS = [
+  ["ev:earthquake", new RegExp(`(?:زلزال|هز[ةه] ${A}رضي[ةه]).*(?:بقو[ةه]|درج|يضرب|ضرب|تضرب|يهز|قتل|ضحايا|ناج|جرح|منكوب|${A}يواء)|(?:بعد|جراء) (?:ال)?زلزال|هز[ةه] ${A}رضي[ةه]|\\bearthquake|\\bquake`, "i")],
+  ["ev:volcano", /بركان|ثوران|\bvolcan|\beruption/i],
+  ["ev:flood", /فيضان|سيول|\bfloods?\b|\bflooding/i],
+  ["ev:wildfire", new RegExp(`حر${A}ئق (?:ال)?غابات|حريق (?:ال)?غابات|\\bwildfires?|\\bbushfires?|\\bforest fires?`, "i")],
+  ["ev:snow", /ثلوج|ثلجي[ةه]|\bsnow|\bblizzard/i],
+  ["ev:storm", new RegExp(`عاصف[ةه]|${A}عصار|${A}عاصير|\\bstorms?\\b|\\bhurricane|\\btyphoon|\\bcyclone|\\btornado`, "i")],
+  ["ev:mine", /منجم|مناجم|\bmine (?:blast|collapse|explosion|accident)|\bcoal mine/i],
+  ["ev:plane", /تحطم طائر[ةه]|سقوط طائر[ةه]|\bplane crash|\bairliner|\bjet crash/i],
+];
+const eventTopic = (title) => { for (const [t, re] of EVENT_TOPICS) if (re.test(title || "")) return t; return null; };
+
 /** Topic for a story: its country for place-led sections (when we have pictures of that country), else its section. */
 export function topicFor(a) {
   const cc = (a.countries || [])[0];
   if (PLACE_LED.has(a.category) && CC_TOPICS.has(cc)) return "cc:" + cc;
   return "cat:" + (a.category || "world");
 }
-/** Data attributes that ask for an illustration. */
-export const illusAttrs = (a) => ({ illusTopic: topicFor(a), illusSeed: String(a.id || 0) });
+/** Data attributes that ask for an illustration: the event's picture when the headline names a natural
+ *  disaster or accident, falling back to the place/section picture while that topic has no photos yet. */
+export const illusAttrs = (a) => {
+  const base = topicFor(a), ev = eventTopic(a.title);
+  return ev ? { illusTopic: ev, illusAlt: base, illusSeed: String(a.id || 0) } : { illusTopic: base, illusSeed: String(a.id || 0) };
+};
 
 const cache = new Map();        // topic -> photos[]
 const used = new Set();         // photo ids already on this page (no duplicates)
@@ -84,12 +103,13 @@ async function fill() {
   const els = [...document.querySelectorAll("[data-illus-topic]:not([data-illus-done])")];
   if (!els.length) return;
   els.forEach((e) => (e.dataset.illusDone = "1"));
-  try { await photosFor([...new Set(els.map((e) => e.dataset.illusTopic))]); } catch { return; }
+  try { await photosFor([...new Set(els.flatMap((e) => [e.dataset.illusTopic, e.dataset.illusAlt].filter(Boolean)))]); } catch { return; }
   for (const el of els) {
     if (!el.isConnected) continue;
     if (!el.matches("li.card") && el.querySelector("img")) continue;   // a licensed picture is already there
     if (el.matches("li.card") && el.classList.contains("has-img")) continue;
-    const p = pick(el.dataset.illusTopic, el.dataset.illusSeed);
+    const topic = (cache.get(el.dataset.illusTopic) || []).length || !el.dataset.illusAlt ? el.dataset.illusTopic : el.dataset.illusAlt;
+    const p = pick(topic, el.dataset.illusSeed);
     if (p) render(el, p);
   }
 }

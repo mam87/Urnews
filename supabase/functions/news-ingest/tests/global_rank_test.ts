@@ -21,7 +21,7 @@ function rep(cluster: number | null, publisher: string, reliability: number, tit
     id: nextId++, clusterId: cluster, sourceId: nextId, publisher, reliability, official: !!o.official,
     publishedAt: min(agoMin), language: ar ? "ar" : "en", hasArabic: ar, hasEnglish: !ar, countries,
     eventType: sig.eventType, impact: sig.impact, wire: wireOf(title, excerpt), verification: o.verification ?? "reported",
-    tokens: titleTokens(title),
+    tokens: titleTokens(title), magnitude: sig.magnitude,
   };
 }
 
@@ -226,4 +226,42 @@ Deno.test("rank: a smaller quake in the same country is a separate event", () =>
   const ranked = rankEvents(rs, NOW);
   assertEquals(ranked.length, 2);
   assertEquals(ranked.find((e) => e.reportCount === 2)?.eventType, "earthquake");
+});
+
+Deno.test("rank: one strong quake reported as Russia and as Japan, plus a USGS revision, is one event (live 2026-12-18)", () => {
+  nextId = 1;
+  const ranked = rankEvents([
+    rep(null, "usgs", 5, "M 7.2 - 78 km E of Shikotan, Russia", 140, { official: true }),
+    rep(null, "usgs", 5, "M 7.1 - 75 km ENE of Shikotan, Russia", 134, { official: true }),
+    rep(null, "walla", 3, "اليابان: زلزال بقوة 7.2 درجات يضرب قرب سواحل هوكايدو وجزر كوريل", 138),
+    rep(null, "euronews", 4, "Magnitude 7.2 earthquake strikes off northern Japan", 36),
+    rep(null, "usgs", 5, "M 4.9 - 100 km SSE of Lorengau, Papua New Guinea", 60, { official: true }),
+  ], NOW);
+  const quakes = ranked.filter((e) => e.eventType === "earthquake");
+  assertEquals(quakes.length, 2, "the M7.1/7.2 reports are one event; the M4.9 in PNG is another");
+  assertEquals(quakes.find((e) => e.reportCount === 4)?.reportCount, 4);
+});
+
+Deno.test("rank: two different strong quakes far apart in time or magnitude stay separate", () => {
+  nextId = 1;
+  const far = rankEvents([
+    rep(null, "usgs", 5, "M 7.0 - 50 km W of Lima, Peru", 300, { official: true }),
+    rep(null, "usgs", 5, "M 7.0 - 80 km S of Sumbawa, Indonesia", 10, { official: true }),
+  ], NOW);
+  assertEquals(far.length, 2, "more than 3 h apart");
+  const mag = rankEvents([
+    rep(null, "usgs", 5, "M 7.4 - 50 km W of Lima, Peru", 30, { official: true }),
+    rep(null, "usgs", 5, "M 6.2 - 80 km S of Sumbawa, Indonesia", 10, { official: true }),
+  ], NOW);
+  assertEquals(mag.length, 2, "magnitudes disagree");
+});
+
+Deno.test("events: «زلزال» as a metaphor is not an earthquake", () => {
+  const s = (t: string) => eventSignals(t, "", articleCountries(t, "")).eventType;
+  assertEquals(s("زلزال في واشنطن.. الكونغرس يُسقط فيتو ترامب بشأن ملفات إبستين"), "general");
+  assertEquals(s("Record rainfall in Florida and snowfall in China after earthquake cause chaos"), "general");
+  assertEquals(s("زلزال يضرب تركيا"), "earthquake");
+  assertEquals(s("زلزال بقوة 6 درجات في إيران"), "earthquake");
+  assertEquals(s("Strong earthquake hits Jordan"), "earthquake");
+  assertEquals(s("M 6.1 - 144 km SE of Hasaki, Japan"), "earthquake");
 });

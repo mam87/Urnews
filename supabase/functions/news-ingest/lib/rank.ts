@@ -12,7 +12,7 @@
 // independent publishers or ONE highly credible publisher reporting a major event (impact ≥ 24, score ≥ 70),
 // then labelled "single-source report".
 import { regionOf } from "./geo.ts";
-import { crossLanguageSame, EventType, Signature } from "./events.ts";
+import { crossLanguageSame, EventType, Signature, strongQuakeSame } from "./events.ts";
 import { jaccard } from "./text.ts";
 
 export interface Report {
@@ -184,8 +184,9 @@ export function mergeSameEvents(byKey: Map<string, Report[]>) {
   const buckets = new Map<string, string[]>();
   for (const k of keys) {
     const r = first.get(k)!;
-    if (["general", "routine", "government"].includes(r.eventType) || !r.countries.length) continue;
-    const b = `${r.eventType}|${r.countries[0]}`;
+    const strong = r.eventType === "earthquake" && (r.magnitude ?? 0) >= 6;   // may span countries
+    if (["general", "routine", "government"].includes(r.eventType) || (!r.countries.length && !strong)) continue;
+    const b = strong ? "earthquake|M6+" : `${r.eventType}|${r.countries[0]}`;
     buckets.set(b, [...(buckets.get(b) ?? []), k]);
   }
   for (const ks of buckets.values()) {
@@ -194,7 +195,9 @@ export function mergeSameEvents(byKey: Map<string, Report[]>) {
       for (let j = i + 1; j < ks.length; j++) {
         if (!byKey.has(ks[j])) continue;
         const a = first.get(ks[i])!, b = first.get(ks[j])!;
-        if (a.publisher === b.publisher || !crossLanguageSame(sigOf(a), sigOf(b))) continue;
+        // one publisher's two records are one event only when it revised a strong quake (USGS M 7.2 → 7.1)
+        if (a.publisher === b.publisher && !strongQuakeSame(sigOf(a), sigOf(b))) continue;
+        if (!crossLanguageSame(sigOf(a), sigOf(b))) continue;
         // keep the cluster key (c…) or the older group's key
         const [keep, drop] = ks[i].startsWith("c") || !ks[j].startsWith("c") ? [ks[i], ks[j]] : [ks[j], ks[i]];
         byKey.set(keep, [...byKey.get(keep)!, ...byKey.get(drop)!]);

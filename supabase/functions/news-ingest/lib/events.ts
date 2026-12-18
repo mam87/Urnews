@@ -67,6 +67,17 @@ function quantities(norm: string): number[] {
   return out;
 }
 
+const QUAKE_REAL = new RegExp([
+  // it struck, shook or was felt; seismic words
+  String.raw`(?:^|\s)(?:يضرب|تضرب|ضرب|ضربت|يهز|تهز|هز|هزت|ريختر|هزه|هزات|ارتداديه|تسونامي|مركزه|بقوه|درجات`,
+  // people killed, hurt, displaced or rescued; damage
+  String.raw`|قتلي|قتيل|ضحايا|جرحي|مصابين|ناجون|ناجين|الناجين|انقاض|الانقاض|منكوبين|المتضررين|الايواء|مشردين`,
+  // the aftermath of a known quake: «بعد الزلزال», «جراء زلزال»
+  String.raw`|(?:بعد|جراء|اثر|ضحايا|ناجو|منكوبي)\s+ال?زلزال`,
+  String.raw`|struck|strikes|strike|hits|hit|jolts?|jolted|rocks|rocked|shakes|shook|felt|epicent\w*|seismic|richter|tremors?|aftershocks?|tsunami`,
+  String.raw`|kills?|killed|killing|deadly|dead|death|toll|injur\w*|displaced|survivors?|homeless|rescue\w*|rubble|collapsed?|victims?|usgs)(?=\s|$)`,
+].join(""), "i");
+
 /** Earthquake magnitude: "magnitude 7.4", "M 6.1", "7.4-magnitude", «بقوة 7.4 درجات». */
 export function magnitudeOf(text: string): number | null {
   const t = text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/٫/g, ".");
@@ -97,6 +108,11 @@ export function eventSignals(title: string, excerpt: string, countries: string[]
   }
   if (eventType === "general" && /^m\s?\d(?:\.\d)?\s*-/i.test(title.trim())) [eventType, def] = ["earthquake", TYPE_INFO.earthquake]; // USGS "M 6.1 - 144 km SE of …"
   if (eventType === "tsunami" && NO_TSUNAMI.test(title)) [eventType, def] = ["earthquake", TYPE_INFO.earthquake];
+  // «زلزال» is also a metaphor ("a political earthquake in Washington"). Without a magnitude, a real quake
+  // headline still says that it struck, shook or killed, or uses a seismic word; otherwise it is not one.
+  if (eventType === "earthquake" && magnitudeOf(title + " " + excerpt.slice(0, 300)) === null && !QUAKE_REAL.test(all)) {
+    [eventType, def] = ["general", { base: 8, discrete: false, terms: [] }];
+  }
   let impact = def.base;
   const magnitude = eventType === "earthquake" || eventType === "tsunami" ? magnitudeOf(title + " " + excerpt.slice(0, 300)) : null;
   if (eventType === "earthquake" && magnitude !== null) {
@@ -146,6 +162,7 @@ export interface Signature { language: string; countries: string[]; eventType: E
  *  conflict; continuous situations (war, protests…) additionally need a shared number to anchor them. */
 export function crossLanguageSame(a: Signature, b: Signature): boolean {
   if (a.eventType !== b.eventType || a.eventType === "general" || a.eventType === "routine" || a.eventType === "government") return false;
+  if (strongQuakeSame(a, b)) return true;
   if (!a.countries.length || !b.countries.length) return false;
   const main = (s: Signature) => s.countries.slice(0, 2);
   if (!main(a).some((c) => main(b).includes(c))) return false;
@@ -158,4 +175,13 @@ export function crossLanguageSame(a: Signature, b: Signature): boolean {
   if (da.length && db.length && !shared && !TYPE_INFO[a.eventType].discrete) return false;
   if (TYPE_INFO[a.eventType].discrete) return da.length === 0 || db.length === 0 || shared || a.eventType === "earthquake";
   return shared;
+}
+
+/** Strong quakes (M6+) are rare enough (~0.4 a day worldwide) that two reports of one within 3 hours and
+ *  ±0.3 magnitude are the same quake even when they name different countries (USGS "off Shikotan, Russia"
+ *  vs. "off northern Japan") or the same agency revised its record (M 7.2 → M 7.1). */
+export function strongQuakeSame(a: Signature, b: Signature): boolean {
+  if (a.eventType !== "earthquake" || b.eventType !== "earthquake") return false;
+  if (a.magnitude == null || b.magnitude == null || Math.min(a.magnitude, b.magnitude) < 6) return false;
+  return Math.abs(a.magnitude - b.magnitude) <= 0.3 && Math.abs(a.publishedAt - b.publishedAt) <= 3 * 3600_000;
 }
