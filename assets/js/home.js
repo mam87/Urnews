@@ -170,17 +170,30 @@ async function loadInitial() {
   metaEl.textContent = q ? L(`${rows.length} نتيجة`, `${rows.length} results`) : "";
 }
 
+/** article id → global event key, from the ranking's lead and first reports (best effort: empty on error). */
+async function eventKeys() {
+  const m = new Map();
+  try {
+    const { data } = await sb.from("news_global_events").select("key,lead_article_id,lead_ar_id,lead_en_id,first_article_id").limit(200);
+    for (const e of data || []) for (const id of [e.lead_article_id, e.lead_ar_id, e.lead_en_id, e.first_article_id]) if (id) m.set(id, e.key);
+  } catch { /* ranking unavailable: fall back to clusters */ }
+  return m;
+}
+
 async function loadLead() {
   if (q) return;
   const since = new Date(Date.now() - 12 * 3600_000).toISOString();
   const lq = scope(sb.from("news_articles").select("id,source_id,title,title_en,language,translated,summary,category,countries,published_at,cluster_id,verification,is_breaking,breaking_until,importance,pinned,image_url")
     .eq("status", "published").is("duplicate_of", null).gt("published_at", since));
-  const { data, error } = await lq.order("importance", { ascending: false }).order("published_at", { ascending: false }).limit(60);
+  const [{ data, error }, evMap] = await Promise.all([
+    lq.order("importance", { ascending: false }).order("published_at", { ascending: false }).limit(60), eventKeys()]);
   if (error || !data?.length) { leadSlot.replaceChildren(); return; }
   await loadClusterSizes(data);
   const seen = new Set();
+  // One story per event: reports the global ranking joined (e.g. two USGS records of one quake) count once.
+  const keyOf = (a) => evMap.get(a.id) || (a.cluster_id ? "c" + a.cluster_id : "a" + a.id);
   const ranked = [...data].sort((a, b) => rankScore(b, state.clusterSize.get(b.cluster_id)) - rankScore(a, state.clusterSize.get(a.cluster_id)))
-    .filter((a) => { const k = a.cluster_id || "a" + a.id; if (seen.has(k)) return false; seen.add(k); return true; });
+    .filter((a) => { const k = keyOf(a); if (seen.has(k)) return false; seen.add(k); return true; });
   const top = ranked.slice(0, 4);
   // Prefer a lead story with a picture when it is nearly as important as the top one.
   const hasImg = (a) => a.image_url && state.sources.get(a.source_id)?.allow_images;
