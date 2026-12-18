@@ -98,10 +98,9 @@ export function renderChrome({ active = "home" } = {}) {
     h("div", { class: "wrap" },
       h("span", { class: "today" }, todayLabel()),
       h("span", { class: "wclocks", "aria-label": L("الوقت الآن حول العالم", "Time now around the world") }, clockEls.map((c) => c.el)),
+      // language and settings already sit in the masthead icons; the strip keeps only the methodology link
       h("span", { class: "push" },
-        h("a", { href: "sources.html", class: "hide-sm" }, L("المصادر", "Sources")),
-        h("button", { type: "button", class: "linklike", lang: EN ? "ar" : "en", onclick: () => setLang(EN ? "ar" : "en") }, EN ? "العربية" : "English"),
-        h("button", { type: "button", class: "linklike", onclick: settingsDialog }, L("حجم الخط والإعدادات", "Text size & settings")))));
+        h("a", { href: "sources.html", class: "hide-sm" }, L("المصادر والمنهجية", "Sources & methodology")))));
 
   const header = h("header", { class: "masthead" },
     h("div", { class: "wrap bar" },

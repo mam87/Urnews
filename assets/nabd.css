@@ -155,3 +155,60 @@ aside .panel, .panel { border: 0; border-radius: 14px; box-shadow: 0 1px 2px rgb
 .lead-side article > a.side-media .illus-tag { font-size: .55rem; padding: 0 5px; top: auto; bottom: 4px; inset-inline-start: 4px; }
 .to-top, button.to-top { width: 42px !important; height: 42px !important; border-radius: 50% !important; background: var(--bg-2) !important; color: var(--nb-red) !important;
   border: 1px solid var(--rule) !important; box-shadow: 0 4px 14px rgb(0 0 0 / .12) !important; }
+
+/* =====================================================================
+   v8 (2026-12-18) — polish pass over the Nabd layout.
+   · fixes the last side story being laid out mirrored (premium.css's
+     `.lead-side article:last-child` outranked the Nabd column order)
+   · a calmer chrome on wide screens: thinner strip and page row, no
+     duplicated «الرئيسية/عاجل» tabs, and a quieter «صورة توضيحية» tag
+   · steadier cards: equal heights, two-line clamps, tabular times
+   ===================================================================== */
+
+/* side stories: same columns for every row, including the last one */
+.lead-side article, .lead-side article:last-child { grid-template-columns: minmax(0, 1fr) 112px; }
+.lead-side article > a.side-media { grid-column: 2; grid-row: 1; }
+.lead-side article > div { grid-column: 1; grid-row: 1; }
+@media (min-width: 760px) { .lead { align-items: stretch; } .lead-side { align-content: stretch; } .lead-side article { align-items: center; } }
+
+/* wide-screen chrome */
+@media (min-width: 900px) {
+  .topstrip .wrap { min-height: 28px; }
+  .catnav .nav-pages a { padding-block: 8px; font-size: .875rem; }
+  .catnav .nav-pages a svg { width: 16px; height: 16px; }
+  .catnav .nav-pages, :root[data-theme="dark"] .catnav .nav-pages { background: var(--bg-2); border-bottom: 1px solid var(--rule); }
+  .catnav .nav-pages a { color: var(--ink-2); }
+  .catnav .nav-pages a:hover { background: var(--surface-2); color: var(--ink); }
+  .catnav .nav-pages a[aria-current="page"] { color: var(--nb-red); background: var(--nb-red-soft); border-radius: 8px; }
+  .catnav .nav-pages a[aria-current="page"]::after { content: none; }
+  .catnav .nav-pages a.breaking-link, .catnav .nav-pages a.live-link { color: var(--nb-red); }
+  .catnav .nav-pages a.trend-link, .catnav .nav-pages a.intel-link { color: var(--ink-2); }
+  .catnav .nav-cats .cat-home, .catnav .nav-cats .cat-breaking { display: none; }   /* the page row above has both */
+}
+
+/* «صورة توضيحية»: still always shown (honesty rule), but small and quiet */
+.illus-tag { font-size: .6rem !important; font-weight: 600; padding: 1px 7px !important; background: rgb(0 0 0 / .5) !important;
+  color: rgb(255 255 255 / .92) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); border: 0 !important; box-shadow: none !important; }
+.lead-media .illus-tag { top: auto !important; bottom: auto; top: 12px !important; font-size: .66rem !important; }
+
+/* cards & lists */
+.num, .meta-row .num, .t.num { font-variant-numeric: tabular-nums; }
+.sec h3, .feat h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sec ul li a, .feat ul li a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sections, .features { align-items: stretch; }
+.sec, .feat { height: 100%; }
+.feed .card h3 { text-wrap: pretty; }
+.lead-main h3, .sec-top h3 { text-wrap: balance; }
+
+/* keyboard focus that is visible on white and on red */
+:focus-visible { outline: 2px solid var(--nb-red); outline-offset: 2px; border-radius: 4px; }
+.ticker :focus-visible { outline-color: #fff; }
+
+@media (prefers-reduced-motion: reduce) { .ticker-move { animation-duration: 0s !important; } }
+
+/* phones: region filters on the breaking page scroll sideways in one row instead of filling the first screen */
+@media (max-width: 759px) {
+  nav.filters { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; padding-bottom: 4px; margin-inline: -16px; padding-inline: 16px; }
+  nav.filters::-webkit-scrollbar { display: none; }
+  nav.filters > * { flex: 0 0 auto; white-space: nowrap; }
+}
