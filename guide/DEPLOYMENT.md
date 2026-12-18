@@ -77,3 +77,13 @@
 * **Edge Function `news-stories` v1** imports `lib/*.ts` pinned to commit `e59093ee4d8ae8b9f4cecbbb9d0b3697c0f37d22`; JWT verification off.
 * **pg_cron:** `news-stories-publish` every minute; `news-stories-generate` at minute 4, 14, 24… — calls out only while `story_enabled = true`.
 * **State:** `story_enabled = false` (writer off). Details and safeguards: `guide/FULL_ARTICLES.md`.
+
+## Quake de-duplication & event illustrations (2026-12-18)
+* **Edge Function `news-ingest` v17** imports `lib/*.ts` pinned to commit `cd9fa924b0cfcf75fe12e57f9921078aec989ef0`
+  (was v16 pinned to `2e69d11`). M6+ quakes within 3 h and ±0.3 magnitude are one event across countries and across
+  one agency's revised records; «زلزال» metaphors without a magnitude or strike/damage words are not quakes.
+  Verified live: the Kuril quake (USGS M 7.2 + revised M 7.1 + Japan/Hebrew reports) became one event, 5 reports, 4 publishers.
+* **Edge Function `news-illustrations` v4** (full file from `e40f51c`): an Openverse 429/403 no longer stops the hourly run.
+  First run after deploy refreshed 15 topics (161 photos).
+* **Migration applied:** `…35_event_illustrations.sql` (8 `ev:*` topics; all filled with stock photos on 2026-12-18).
+* **Site:** home lead/most-covered de-duplicate by ranked event (`aa602f0`); illustrations by event type (`cd9fa92`).
